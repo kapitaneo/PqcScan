@@ -4,7 +4,7 @@ namespace PqcScan
 {
     public static class Cli
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
 
         private const string Help = """
             pqcscan - find quantum-vulnerable cryptography in .NET code
@@ -16,8 +16,11 @@ namespace PqcScan
               path                      Folder or file to scan (default: current folder)
 
             Options:
+              --profile <name>          nist (default): quantum-vulnerable cryptography (NIST IR 8547)
+                                        cnsa2: also what CNSA 2.0 does not allow (curves, parameter sets, AES/SHA sizes)
               --cbom <file>             Also write a CycloneDX 1.6 CBOM (JSON) to <file>
-              --fail-on <level>         Exit with code 1 if findings reach this level: none (default), high, critical
+              --sarif <file>            Also write SARIF 2.1.0 to <file> for GitHub code scanning (Critical, High, Medium)
+              --fail-on <level>         Exit with code 1 if findings reach this level: none (default), medium, high, critical
               --exclude <dir>           Skip folders with this name (repeatable). bin, obj, .git, node_modules are always skipped
               --no-color                Plain output
               --version                 Print the version
@@ -33,7 +36,9 @@ namespace PqcScan
         {
             string path = ".";
             string? cbomPath = null;
+            string? sarifPath = null;
             Severity? failOn = null;
+            Profile profile = Profile.Nist;
             bool color = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
             var exclude = new List<string>();
 
@@ -57,6 +62,10 @@ namespace PqcScan
                         cbomPath = Next();
                         if (cbomPath is null) return Fail("--cbom needs a file name");
                         break;
+                    case "--sarif":
+                        sarifPath = Next();
+                        if (sarifPath is null) return Fail("--sarif needs a file name");
+                        break;
                     case "--exclude":
                         string? dir = Next();
                         if (dir is null) return Fail("--exclude needs a folder name");
@@ -66,9 +75,18 @@ namespace PqcScan
                         switch (Next()?.ToLowerInvariant())
                         {
                             case "none": failOn = null; break;
+                            case "medium": failOn = Severity.Medium; break;
                             case "high": failOn = Severity.High; break;
                             case "critical": failOn = Severity.Critical; break;
-                            default: return Fail("--fail-on must be none, high or critical");
+                            default: return Fail("--fail-on must be none, medium, high or critical");
+                        }
+                        break;
+                    case "--profile":
+                        switch (Next()?.ToLowerInvariant())
+                        {
+                            case "nist": profile = Profile.Nist; break;
+                            case "cnsa2": profile = Profile.Cnsa2; break;
+                            default: return Fail("--profile must be nist or cnsa2");
                         }
                         break;
                     default:
@@ -81,7 +99,7 @@ namespace PqcScan
             ScanResult result;
             try
             {
-                result = new Scanner(new ScanOptions(path, exclude)).Scan();
+                result = new Scanner(new ScanOptions(path, exclude, profile)).Scan();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -94,6 +112,12 @@ namespace PqcScan
             {
                 File.WriteAllText(cbomPath, CbomWriter.Create(result));
                 Console.WriteLine($"CBOM written to {cbomPath} (CycloneDX 1.6)");
+            }
+
+            if (sarifPath is not null)
+            {
+                File.WriteAllText(sarifPath, SarifWriter.Create(result));
+                Console.WriteLine($"SARIF written to {sarifPath} (SARIF 2.1.0)");
             }
 
             bool failed = failOn is Severity level && result.Findings.Any(f => f.Severity >= level);

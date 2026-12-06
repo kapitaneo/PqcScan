@@ -1,0 +1,1042 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:<serial>",
+  "version": 1,
+  "metadata": {
+    "timestamp": "<timestamp>",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "PqcScan",
+          "version": "0.2.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "scanned-root",
+      "name": "Demo"
+    },
+    "properties": [
+      {
+        "name": "pqcscan:profile",
+        "value": "cnsa2"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/aes-128",
+      "name": "AES-128",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "parameterSetIdentifier": "128",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Symmetric.cs",
+            "line": 11,
+            "offset": 9,
+            "symbol": "Aes.KeySize",
+            "additionalContext": "PQC050 medium keygen; CNSA 2.0 requires AES-256"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC050"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "CNSA 2.0 requires AES-256 for all classification levels."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/cms-signature",
+      "name": "CMS signature",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Signing.cs",
+            "line": 13,
+            "offset": 30,
+            "symbol": "new CmsSigner",
+            "additionalContext": "PQC032 high sign"
+          },
+          {
+            "location": "Signing.cs",
+            "line": 21,
+            "offset": 9,
+            "symbol": "SignedCms.CheckSignature",
+            "additionalContext": "PQC032 high verify"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC032"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:usage",
+          "value": "code/document signing"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 signers (CNSA 2.0); LMS or XMSS for firmware and software signing (NIST SP 800-208)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/dsa-1024",
+      "name": "DSA-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "parameterSetIdentifier": "1024",
+          "classicalSecurityLevel": 80,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeyExchange.cs",
+            "line": 22,
+            "offset": 31,
+            "symbol": "new DSACryptoServiceProvider",
+            "additionalContext": "PQC004 critical keygen; not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC004"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0). DSA is not CNSA-approved."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdh-p-256",
+      "name": "ECDH P-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "P-256",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeyExchange.cs",
+            "line": 9,
+            "offset": 26,
+            "symbol": "ECDiffieHellman.Create",
+            "additionalContext": "PQC003 critical keygen; not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          },
+          {
+            "location": "KeyExchange.cs",
+            "line": 10,
+            "offset": 16,
+            "symbol": "ECDiffieHellman.DeriveKeyMaterial",
+            "additionalContext": "PQC003 critical keyderive; not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC003"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdsa-p-384",
+      "name": "ECDSA P-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen",
+            "sign"
+          ],
+          "parameterSetIdentifier": "P-384",
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.2.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeyExchange.cs",
+            "line": 18,
+            "offset": 27,
+            "symbol": "ECDsa.Create",
+            "additionalContext": "PQC002 high keygen"
+          },
+          {
+            "location": "KeyExchange.cs",
+            "line": 19,
+            "offset": 16,
+            "symbol": "ECDsa.SignData",
+            "additionalContext": "PQC002 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC002"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0); until then only P-384 or P-521."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/eddsa",
+      "name": "EdDSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Legacy.cs",
+            "line": 7,
+            "offset": 44,
+            "symbol": "new Ed25519Signer",
+            "additionalContext": "PQC005 high sign; not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC005"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0). EdDSA is not CNSA-approved."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/es256--jose",
+      "name": "ES256 (JOSE)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ES256",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "TokenService.cs",
+            "line": 21,
+            "offset": 32,
+            "symbol": "\u0022ES256\u0022",
+            "additionalContext": "PQC010 high sign; not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC010"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 JOSE algorithm (CNSA 2.0); check token size against cookie (~4 KB) and header limits."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ml-dsa",
+      "name": "ML-DSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Signing.cs",
+            "line": 28,
+            "offset": 30,
+            "symbol": "new CmsSigner",
+            "additionalContext": "PQC032 medium sign; verify the parameter set: CNSA 2.0 requires ML-DSA-87"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC032"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ml-dsa-65",
+      "name": "ML-DSA-65",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen",
+            "sign"
+          ],
+          "parameterSetIdentifier": "ML-DSA-65",
+          "nistQuantumSecurityLevel": 3
+        },
+        "oid": "2.16.840.1.101.3.4.3.18"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "PostQuantum.cs",
+            "line": 12,
+            "offset": 30,
+            "symbol": "MLDsa.GenerateKey",
+            "additionalContext": "PQC101 medium keygen; CNSA 2.0 requires ML-DSA-87"
+          },
+          {
+            "location": "PostQuantum.cs",
+            "line": 13,
+            "offset": 28,
+            "symbol": "MLDsa.SignData",
+            "additionalContext": "PQC101 medium sign; CNSA 2.0 requires ML-DSA-87"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC101"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ml-kem-768",
+      "name": "ML-KEM-768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encapsulate",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "ML-KEM-768",
+          "nistQuantumSecurityLevel": 3
+        },
+        "oid": "2.16.840.1.101.3.4.4.2"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "PostQuantum.cs",
+            "line": 9,
+            "offset": 27,
+            "symbol": "MLKem.GenerateKey",
+            "additionalContext": "PQC100 medium keygen; CNSA 2.0 requires ML-KEM-1024"
+          },
+          {
+            "location": "PostQuantum.cs",
+            "line": 10,
+            "offset": 9,
+            "symbol": "MLKem.Encapsulate",
+            "additionalContext": "PQC100 medium encapsulate; CNSA 2.0 requires ML-KEM-1024"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC100"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 for all classification levels (CNSA 2.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rs256--jose",
+      "name": "RS256 (JOSE)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "RS256",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "TokenService.cs",
+            "line": 14,
+            "offset": 58,
+            "symbol": "SecurityAlgorithms.RsaSha256",
+            "additionalContext": "PQC010 high sign"
+          },
+          {
+            "location": "appsettings.json",
+            "line": 4,
+            "offset": 18,
+            "symbol": "JSON value",
+            "additionalContext": "PQC010 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC010"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 JOSE algorithm (CNSA 2.0); check token size against cookie (~4 KB) and header limits."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa",
+      "name": "RSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt",
+            "other"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "DataProtection.cs",
+            "line": 14,
+            "offset": 14,
+            "symbol": "IDataProtectionBuilder.ProtectKeysWithCertificate",
+            "additionalContext": "PQC020 critical encrypt"
+          },
+          {
+            "location": "DataProtection.cs",
+            "line": 17,
+            "offset": 38,
+            "symbol": "IDataProtectionBuilder.ProtectKeysWithAzureKeyVault",
+            "additionalContext": "PQC020 critical encrypt"
+          },
+          {
+            "location": "KeyExchange.cs",
+            "line": 14,
+            "offset": 9,
+            "symbol": "RSA.Encrypt",
+            "additionalContext": "PQC001 critical encrypt"
+          },
+          {
+            "location": "TokenService.cs",
+            "line": 19,
+            "offset": 59,
+            "symbol": "RSACertificateExtensions.GetRSAPrivateKey",
+            "additionalContext": "PQC001 high other"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC020"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa-2048",
+      "name": "RSA-2048",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen",
+            "other",
+            "sign",
+            "verify"
+          ],
+          "parameterSetIdentifier": "2048",
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "TokenService.cs",
+            "line": 11,
+            "offset": 33,
+            "symbol": "RSA.Create",
+            "additionalContext": "PQC001 high keygen; not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          {
+            "location": "TokenService.cs",
+            "line": 14,
+            "offset": 32,
+            "symbol": "new RsaSecurityKey",
+            "additionalContext": "PQC001 high other; not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          {
+            "location": "TokenService.cs",
+            "line": 17,
+            "offset": 9,
+            "symbol": "RSA.SignData",
+            "additionalContext": "PQC001 high sign; not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/sha-256",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "SHA-256",
+          "nistQuantumSecurityLevel": 2
+        },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Symmetric.cs",
+            "line": 15,
+            "offset": 47,
+            "symbol": "SHA256.HashData",
+            "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          {
+            "location": "TokenService.cs",
+            "line": 17,
+            "offset": 29,
+            "symbol": "HashAlgorithmName.SHA256",
+            "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC051"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-dss--ssh",
+      "name": "ssh-dss (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-dss",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 6,
+            "offset": 31,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 critical sign; not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); until then ecdsa-sha2-nistp384 keys (CNSA 1.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-ed25519--ssh",
+      "name": "ssh-ed25519 (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-ed25519",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 5,
+            "offset": 22,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 high sign; not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); until then ecdsa-sha2-nistp384 keys (CNSA 1.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-rsa--ssh",
+      "name": "ssh-rsa (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-rsa",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 4,
+            "offset": 25,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); until then ecdsa-sha2-nistp384 keys (CNSA 1.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls-1-1",
+      "name": "TLS 1.1",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.1"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Tls.cs",
+            "line": 19,
+            "offset": 9,
+            "symbol": "SslClientAuthenticationOptions.EnabledSslProtocols",
+            "additionalContext": "PQC030 high enabled; deprecated by RFC 8996"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC030"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "TLS 1.3 with ML-KEM-1024 key exchange (CNSA 2.0); X25519MLKEM768 uses ML-KEM-768. Remove SSL 3.0, TLS 1.0 and TLS 1.1."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls-1-2",
+      "name": "TLS 1.2",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Tls.cs",
+            "line": 13,
+            "offset": 37,
+            "symbol": "HttpClientHandler.SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          {
+            "location": "Tls.cs",
+            "line": 25,
+            "offset": 13,
+            "symbol": "HttpsConnectionAdapterOptions.SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC030"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "TLS 1.3 with ML-KEM-1024 key exchange (CNSA 2.0); X25519MLKEM768 uses ML-KEM-768. Remove SSL 3.0, TLS 1.0 and TLS 1.1."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/signature/sha256withrsaencryption",
+      "name": "sha256WithRSAEncryption",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.11"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/certs-demo-rsa2048-crt-1",
+      "name": "CN=demo.pqcscan.example, O=PqcScan Demo",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=demo.pqcscan.example, O=PqcScan Demo",
+          "issuerName": "CN=demo.pqcscan.example, O=PqcScan Demo",
+          "notValidBefore": "2026-12-01T00:00:00Z",
+          "notValidAfter": "2032-12-01T00:00:00Z",
+          "signatureAlgorithmRef": "crypto/signature/sha256withrsaencryption",
+          "subjectPublicKeyRef": "crypto/public-key/certs-demo-rsa2048-crt-1",
+          "certificateFormat": "X.509",
+          "certificateExtension": "crt"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/public-key/certs-demo-rsa2048-crt-1",
+      "name": "RSA-2048 public key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "crypto/rsa-2048",
+          "size": 2048
+        }
+      }
+    }
+  ]
+}

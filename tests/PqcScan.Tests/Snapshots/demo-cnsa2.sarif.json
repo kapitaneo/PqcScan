@@ -1,0 +1,1098 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "PqcScan",
+          "version": "0.2.0",
+          "semanticVersion": "0.2.0",
+          "informationUri": "https://github.com/kapitaneo/PqcScan",
+          "rules": [
+            {
+              "id": "PQC001",
+              "name": "QuantumVulnerableRSA",
+              "shortDescription": {
+                "text": "Quantum-vulnerable RSA"
+              },
+              "fullDescription": {
+                "text": "RSA key generation, signatures or encryption. A quantum computer can break RSA; NIST IR 8547 deprecates it after 2030 and disallows it after 2035."
+              },
+              "help": {
+                "text": "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC002",
+              "name": "QuantumVulnerableECDSA",
+              "shortDescription": {
+                "text": "Quantum-vulnerable ECDSA"
+              },
+              "fullDescription": {
+                "text": "ECDSA signatures. A quantum computer can break ECDSA; NIST IR 8547 deprecates it after 2030 and disallows it after 2035."
+              },
+              "help": {
+                "text": "ML-DSA-87 (CNSA 2.0); until then only P-384 or P-521."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC003",
+              "name": "QuantumVulnerableKeyAgreement",
+              "shortDescription": {
+                "text": "Quantum-vulnerable key agreement"
+              },
+              "fullDescription": {
+                "text": "ECDH, finite-field Diffie-Hellman or X25519/X448 key agreement. Traffic recorded today can be decrypted once a quantum computer exists (harvest now, decrypt later)."
+              },
+              "help": {
+                "text": "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC004",
+              "name": "QuantumVulnerableDSA",
+              "shortDescription": {
+                "text": "Quantum-vulnerable DSA"
+              },
+              "fullDescription": {
+                "text": "DSA keys or signatures. DSA is quantum-vulnerable, and FIPS 186-5 no longer approves it for signing."
+              },
+              "help": {
+                "text": "ML-DSA-87 (CNSA 2.0). DSA is not CNSA-approved."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC005",
+              "name": "QuantumVulnerableEdDSA",
+              "shortDescription": {
+                "text": "Quantum-vulnerable EdDSA"
+              },
+              "fullDescription": {
+                "text": "Ed25519 or Ed448 signatures, which a quantum computer can forge."
+              },
+              "help": {
+                "text": "ML-DSA-87 (CNSA 2.0). EdDSA is not CNSA-approved."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC010",
+              "name": "QuantumVulnerableJOSEAlgorithm",
+              "shortDescription": {
+                "text": "Quantum-vulnerable JOSE algorithm"
+              },
+              "fullDescription": {
+                "text": "A JOSE/JWT algorithm based on RSA or elliptic curves, in code or JSON configuration."
+              },
+              "help": {
+                "text": "ML-DSA-87 JOSE algorithm (CNSA 2.0); check token size against cookie (~4 KB) and header limits."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "PQC020",
+              "name": "DataProtectionKeyRingEncryptedWithRSA",
+              "shortDescription": {
+                "text": "Data Protection key ring encrypted with RSA"
+              },
+              "fullDescription": {
+                "text": "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls."
+              },
+              "help": {
+                "text": "The key ring is encrypted with an RSA key, and the Azure Key Vault encryptor\u0027s content key is AES-128. CNSA 2.0: ML-KEM-1024 or AES-256 key wrap in a custom IXmlEncryptor; lock down the key store now."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC030",
+              "name": "TLSVersionWithoutHybridKeyExchange",
+              "shortDescription": {
+                "text": "TLS version without hybrid key exchange"
+              },
+              "fullDescription": {
+                "text": "TLS versions pinned in code: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange."
+              },
+              "help": {
+                "text": "TLS 1.3 with ML-KEM-1024 key exchange (CNSA 2.0); X25519MLKEM768 uses ML-KEM-768. Remove SSL 3.0, TLS 1.0 and TLS 1.1."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC031",
+              "name": "QuantumVulnerableSSHKeyType",
+              "shortDescription": {
+                "text": "Quantum-vulnerable SSH key type"
+              },
+              "fullDescription": {
+                "text": "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value."
+              },
+              "help": {
+                "text": "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); until then ecdsa-sha2-nistp384 keys (CNSA 1.0)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "PQC032",
+              "name": "CMSPKCS7Signing",
+              "shortDescription": {
+                "text": "CMS/PKCS#7 signing"
+              },
+              "fullDescription": {
+                "text": "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable."
+              },
+              "help": {
+                "text": "ML-DSA-87 signers (CNSA 2.0); LMS or XMSS for firmware and software signing (NIST SP 800-208)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC040",
+              "name": "CertificateWithAQuantumVulnerableKey",
+              "shortDescription": {
+                "text": "Certificate with a quantum-vulnerable key"
+              },
+              "fullDescription": {
+                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA."
+              },
+              "help": {
+                "text": "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC050",
+              "name": "AESKeyBelow256Bits",
+              "shortDescription": {
+                "text": "AES key below 256 bits"
+              },
+              "fullDescription": {
+                "text": "An explicit AES key size below 256 bits. Not quantum-vulnerable, but CNSA 2.0 requires AES-256."
+              },
+              "help": {
+                "text": "CNSA 2.0 requires AES-256 for all classification levels."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC051",
+              "name": "SHA1OrSHA256",
+              "shortDescription": {
+                "text": "SHA-1 or SHA-256"
+              },
+              "fullDescription": {
+                "text": "SHA-1 or SHA-256 hashing or HMAC. Not quantum-vulnerable, but CNSA 2.0 requires SHA-384 or SHA-512."
+              },
+              "help": {
+                "text": "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC100",
+              "name": "MLKEMParameterSet",
+              "shortDescription": {
+                "text": "ML-KEM parameter set"
+              },
+              "fullDescription": {
+                "text": "ML-KEM (FIPS 203) key encapsulation: quantum-safe, reported when the parameter set is outside the profile or unknown."
+              },
+              "help": {
+                "text": "ML-KEM-1024 for all classification levels (CNSA 2.0)."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            },
+            {
+              "id": "PQC101",
+              "name": "MLDSAParameterSet",
+              "shortDescription": {
+                "text": "ML-DSA parameter set"
+              },
+              "fullDescription": {
+                "text": "ML-DSA (FIPS 204) signatures: quantum-safe, reported when the parameter set is outside the profile or unknown."
+              },
+              "help": {
+                "text": "ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "high"
+              }
+            }
+          ]
+        }
+      },
+      "columnKind": "utf16CodeUnits",
+      "results": [
+        {
+          "ruleId": "PQC020",
+          "ruleIndex": 6,
+          "level": "error",
+          "message": {
+            "text": "RSA \u00B7 encrypt (IDataProtectionBuilder.ProtectKeysWithCertificate)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/DataProtection.cs"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 14,
+                  "endLine": 14,
+                  "endColumn": 40
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC020",
+          "ruleIndex": 6,
+          "level": "error",
+          "message": {
+            "text": "RSA \u00B7 encrypt (IDataProtectionBuilder.ProtectKeysWithAzureKeyVault)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/DataProtection.cs"
+                },
+                "region": {
+                  "startLine": 17,
+                  "startColumn": 38,
+                  "endLine": 17,
+                  "endColumn": 66
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC003",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "ECDH P-256 \u00B7 keygen (ECDiffieHellman.Create): not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 26,
+                  "endLine": 9,
+                  "endColumn": 78
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC003",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "ECDH P-256 \u00B7 keyderive (ECDiffieHellman.DeriveKeyMaterial): not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 10,
+                  "startColumn": 16,
+                  "endLine": 10,
+                  "endColumn": 44
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "RSA \u00B7 encrypt (RSA.Encrypt)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 9,
+                  "endLine": 14,
+                  "endColumn": 64
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC002",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "ECDSA P-384 \u00B7 keygen (ECDsa.Create)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 18,
+                  "startColumn": 27,
+                  "endLine": 18,
+                  "endColumn": 69
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC002",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "ECDSA P-384 \u00B7 sign (ECDsa.SignData)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 16,
+                  "endLine": 19,
+                  "endColumn": 62
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC004",
+          "ruleIndex": 3,
+          "level": "error",
+          "message": {
+            "text": "DSA-1024 \u00B7 keygen (new DSACryptoServiceProvider): not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeyExchange.cs"
+                },
+                "region": {
+                  "startLine": 22,
+                  "startColumn": 31,
+                  "endLine": 22,
+                  "endColumn": 65
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC005",
+          "ruleIndex": 4,
+          "level": "warning",
+          "message": {
+            "text": "EdDSA \u00B7 sign (new Ed25519Signer): not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Legacy.cs"
+                },
+                "region": {
+                  "startLine": 7,
+                  "startColumn": 44,
+                  "endLine": 7,
+                  "endColumn": 63
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC100",
+          "ruleIndex": 13,
+          "level": "note",
+          "message": {
+            "text": "ML-KEM-768 \u00B7 keygen (MLKem.GenerateKey): CNSA 2.0 requires ML-KEM-1024"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/PostQuantum.cs"
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 27,
+                  "endLine": 9,
+                  "endColumn": 69
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC100",
+          "ruleIndex": 13,
+          "level": "note",
+          "message": {
+            "text": "ML-KEM-768 \u00B7 encapsulate (MLKem.Encapsulate): CNSA 2.0 requires ML-KEM-1024"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/PostQuantum.cs"
+                },
+                "region": {
+                  "startLine": 10,
+                  "startColumn": 9,
+                  "endLine": 10,
+                  "endColumn": 66
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC101",
+          "ruleIndex": 14,
+          "level": "note",
+          "message": {
+            "text": "ML-DSA-65 \u00B7 keygen (MLDsa.GenerateKey): CNSA 2.0 requires ML-DSA-87"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/PostQuantum.cs"
+                },
+                "region": {
+                  "startLine": 12,
+                  "startColumn": 30,
+                  "endLine": 12,
+                  "endColumn": 71
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC101",
+          "ruleIndex": 14,
+          "level": "note",
+          "message": {
+            "text": "ML-DSA-65 \u00B7 sign (MLDsa.SignData): CNSA 2.0 requires ML-DSA-87"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/PostQuantum.cs"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 28,
+                  "endLine": 13,
+                  "endColumn": 49
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC032",
+          "ruleIndex": 9,
+          "level": "warning",
+          "message": {
+            "text": "CMS signature \u00B7 sign (new CmsSigner)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Signing.cs"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 30,
+                  "endLine": 13,
+                  "endColumn": 56
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC032",
+          "ruleIndex": 9,
+          "level": "warning",
+          "message": {
+            "text": "CMS signature \u00B7 verify (SignedCms.CheckSignature)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Signing.cs"
+                },
+                "region": {
+                  "startLine": 21,
+                  "startColumn": 9,
+                  "endLine": 21,
+                  "endColumn": 54
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC032",
+          "ruleIndex": 9,
+          "level": "note",
+          "message": {
+            "text": "ML-DSA \u00B7 sign (new CmsSigner): verify the parameter set: CNSA 2.0 requires ML-DSA-87"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Signing.cs"
+                },
+                "region": {
+                  "startLine": 28,
+                  "startColumn": 30,
+                  "endLine": 28,
+                  "endColumn": 105
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC050",
+          "ruleIndex": 11,
+          "level": "note",
+          "message": {
+            "text": "AES-128 \u00B7 keygen (Aes.KeySize): CNSA 2.0 requires AES-256"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Symmetric.cs"
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 9,
+                  "endLine": 11,
+                  "endColumn": 26
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC051",
+          "ruleIndex": 12,
+          "level": "note",
+          "message": {
+            "text": "SHA-256 \u00B7 digest (SHA256.HashData): CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Symmetric.cs"
+                },
+                "region": {
+                  "startLine": 15,
+                  "startColumn": 47,
+                  "endLine": 15,
+                  "endColumn": 68
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC030",
+          "ruleIndex": 7,
+          "level": "note",
+          "message": {
+            "text": "TLS 1.2 enabled (HttpClientHandler.SslProtocols): TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Tls.cs"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 37,
+                  "endLine": 13,
+                  "endColumn": 70
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC030",
+          "ruleIndex": 7,
+          "level": "warning",
+          "message": {
+            "text": "TLS 1.1 enabled (SslClientAuthenticationOptions.EnabledSslProtocols): deprecated by RFC 8996"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Tls.cs"
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 9,
+                  "endLine": 19,
+                  "endColumn": 91
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC030",
+          "ruleIndex": 7,
+          "level": "note",
+          "message": {
+            "text": "TLS 1.2 enabled (HttpsConnectionAdapterOptions.SslProtocols): TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Tls.cs"
+                },
+                "region": {
+                  "startLine": 25,
+                  "startColumn": 13,
+                  "endLine": 25,
+                  "endColumn": 52
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 \u00B7 keygen (RSA.Create): not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 33,
+                  "endLine": 11,
+                  "endColumn": 49
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 \u00B7 other (new RsaSecurityKey): not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 32,
+                  "endLine": 14,
+                  "endColumn": 56
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC010",
+          "ruleIndex": 5,
+          "level": "warning",
+          "message": {
+            "text": "RS256 (JOSE) \u00B7 sign (SecurityAlgorithms.RsaSha256)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 58,
+                  "endLine": 14,
+                  "endColumn": 86
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 \u00B7 sign (RSA.SignData): not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 17,
+                  "startColumn": 9,
+                  "endLine": 17,
+                  "endColumn": 81
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC051",
+          "ruleIndex": 12,
+          "level": "note",
+          "message": {
+            "text": "SHA-256 \u00B7 digest (HashAlgorithmName.SHA256): CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 17,
+                  "startColumn": 29,
+                  "endLine": 17,
+                  "endColumn": 53
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA \u00B7 other (RSACertificateExtensions.GetRSAPrivateKey)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 59,
+                  "endLine": 19,
+                  "endColumn": 82
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC010",
+          "ruleIndex": 5,
+          "level": "warning",
+          "message": {
+            "text": "ES256 (JOSE) \u00B7 sign (\u0022ES256\u0022): not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/TokenService.cs"
+                },
+                "region": {
+                  "startLine": 21,
+                  "startColumn": 32,
+                  "endLine": 21,
+                  "endColumn": 39
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC010",
+          "ruleIndex": 5,
+          "level": "warning",
+          "message": {
+            "text": "RS256 (JOSE) \u00B7 sign (JSON value)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/appsettings.json"
+                },
+                "region": {
+                  "startLine": 4,
+                  "startColumn": 18,
+                  "endLine": 4,
+                  "endColumn": 25
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC040",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/certs/demo-rsa2048.crt"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1,
+                  "endLine": 1,
+                  "endColumn": 28
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC031",
+          "ruleIndex": 8,
+          "level": "warning",
+          "message": {
+            "text": "ssh-rsa (SSH) \u00B7 sign (JSON value)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/deploy.json"
+                },
+                "region": {
+                  "startLine": 4,
+                  "startColumn": 25,
+                  "endLine": 4,
+                  "endColumn": 34
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC031",
+          "ruleIndex": 8,
+          "level": "warning",
+          "message": {
+            "text": "ssh-ed25519 (SSH) \u00B7 sign (JSON value): not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/deploy.json"
+                },
+                "region": {
+                  "startLine": 5,
+                  "startColumn": 22,
+                  "endLine": 5,
+                  "endColumn": 115
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC031",
+          "ruleIndex": 8,
+          "level": "error",
+          "message": {
+            "text": "ssh-dss (SSH) \u00B7 sign (JSON value): not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/deploy.json"
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 31,
+                  "endLine": 6,
+                  "endColumn": 40
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "profile": "cnsa2"
+      }
+    }
+  ]
+}

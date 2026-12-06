@@ -1,0 +1,75 @@
+PqcScan 0.2.0
+Scanned <root> (8 C# files, 2 JSON files, 1 certificate/key files)
+
+Quantum-vulnerable cryptography
+  DataProtection.cs
+    14:14   CRITICAL  PQC020  RSA · encrypt                  .ProtectKeysWithCertificate(certificate);
+    17:38   CRITICAL  PQC020  RSA · encrypt                  services.AddDataProtection().ProtectKeysWithAzureKeyVault(keyId, credential);
+  KeyExchange.cs
+    9:26    CRITICAL  PQC003  ECDH P-256 · keygen            using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    10:16   CRITICAL  PQC003  ECDH P-256 · keyderive         return ecdh.DeriveKeyMaterial(peer);
+    14:9    CRITICAL  PQC001  RSA · encrypt                  recipient.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
+    18:27   HIGH      PQC002  ECDSA P-384 · keygen           using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+    19:16   HIGH      PQC002  ECDSA P-384 · sign             return ecdsa.SignData(data, HashAlgorithmName.SHA384);
+    22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider(1024);
+  Legacy.cs
+    7:44    HIGH      PQC005  EdDSA · sign                   public Ed25519Signer CreateSigner() => new Ed25519Signer();
+  Signing.cs
+    13:30   HIGH      PQC032  CMS signature · sign           cms.ComputeSignature(new CmsSigner(certificate));
+    21:9    HIGH      PQC032  CMS signature · verify         cms.CheckSignature(verifySignatureOnly: true);
+  Tls.cs
+    19:9    HIGH      PQC030  TLS 1.1 · enabled              EnabledSslProtocols = SslProtocols.Tls11 | SslProtocols.Tls12 | SslProtocols.Tls13,
+                      ↳ deprecated by RFC 8996
+  TokenService.cs
+    11:33   HIGH      PQC001  RSA-2048 · keygen              private readonly RSA _rsa = RSA.Create(2048);
+    14:32   HIGH      PQC001  RSA-2048 · other               new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    14:58   HIGH      PQC010  RS256 (JOSE) · sign            new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    17:9    HIGH      PQC001  RSA-2048 · sign                _rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    19:59   HIGH      PQC001  RSA · other                    public RSA? FromCertificate(X509Certificate2 cert) => cert.GetRSAPrivateKey();
+    21:32   HIGH      PQC010  ES256 (JOSE) · sign            public string Algorithm => "ES256";
+  appsettings.json
+    4:18    HIGH      PQC010  RS256 (JOSE) · sign            "Algorithm": "RS256"
+  certs/demo-rsa2048.crt
+    1:1     HIGH      PQC040  RSA-2048 · certificate         CN=demo.pqcscan.example, O=PqcScan Demo · self-signed · expires 2032-12-01
+                      ↳ outlives the NIST IR 8547 deprecation date (2030)
+  deploy.json
+    4:25    HIGH      PQC031  ssh-rsa (SSH) · sign           "HostKeyAlgorithm": "ssh-rsa",
+    5:22    HIGH      PQC031  ssh-ed25519 (SSH) · sign       "AuthorizedKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqcScanDemoKeyNotARealKey00000000000000000...
+    6:31    CRITICAL  PQC031  ssh-dss (SSH) · sign           "LegacyHostKeyAlgorithm": "ssh-dss"
+
+Blocks the PQC migration (not quantum-vulnerable)
+  Tls.cs
+    13:37   MEDIUM    PQC030  TLS 1.2 · enabled              new(new HttpClientHandler { SslProtocols = SslProtocols.Tls12 });
+                      ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
+    25:13   MEDIUM    PQC030  TLS 1.2 · enabled              https.SslProtocols = SslProtocols.Tls12));
+                      ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
+
+Quantum-safe and hybrid (inventory)
+  PostQuantum.cs
+    9:27    SAFE      PQC100  ML-KEM-768 · keygen            using MLKem kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+    10:9    SAFE      PQC100  ML-KEM-768 · encapsulate       kem.Encapsulate(out byte[] ciphertext, out byte[] secret);
+    12:30   SAFE      PQC101  ML-DSA-65 · keygen             using MLDsa signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+    13:28   SAFE      PQC101  ML-DSA-65 · sign               byte[] signature = signer.SignData(data);
+  Signing.cs
+    28:30   SAFE      PQC032  ML-DSA · sign                  cms.ComputeSignature(new CmsSigner(SubjectIdentifierType.SubjectKeyIdentifier, certificate, key));
+
+Summary
+  CRITICAL     7   key agreement / encryption: harvest-now-decrypt-later applies today
+  HIGH        16   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
+  MEDIUM       2   not quantum-vulnerable, but blocks the PQC migration
+  SAFE         5   already quantum-safe or hybrid
+  By algorithm: RSA ×4, RSA-2048 ×4, CMS signature ×2, ECDH P-256 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, TLS 1.2 ×2, DSA-1024 ×1, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1, TLS 1.1 ×1
+
+What to do
+  PQC001  RSA            → Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203).
+  PQC002  ECDSA          → ML-DSA (FIPS 204); Composite ML-DSA while both sides migrate.
+  PQC003  ECDH           → ML-KEM (FIPS 203); hybrid X25519MLKEM768 for TLS. Exposed to harvest-now-decrypt-later today.
+  PQC004  DSA            → DSA signing is already gone from FIPS 186-5. Replace with ML-DSA (FIPS 204).
+  PQC005  EdDSA          → ML-DSA (FIPS 204).
+  PQC010  JOSE alg       → ML-DSA-44/65/87 JOSE algorithms; check token size against cookie (~4 KB) and header limits.
+  PQC020  Data Protection → The key ring is encrypted with an RSA key (certificate: PKCS#1 v1.5; Azure Key Vault: RSA-OAEP), so a stolen copy can be decrypted later. Lock down the key store; plan an IXmlEncryptor with AES-256 key wrap (HSM/KMS) or ML-KEM.
+  PQC030  TLS            → Allow TLS 1.3 (SslProtocols.Tls12 | SslProtocols.Tls13, or SslProtocols.None to let the OS choose) so a hybrid ML-KEM key exchange (X25519MLKEM768) can be negotiated where the TLS stack supports it; remove SSL 3.0, TLS 1.0 and TLS 1.1.
+  PQC031  SSH key        → Quantum-vulnerable SSH key type. Protect sessions now with the hybrid mlkem768x25519-sha256 key exchange (OpenSSH 9.9+, the default from 10.0); plan ML-DSA keys as SSH implementations add them. OpenSSH 10.0 removed DSA.
+  PQC032  CMS signature  → Code/document signing with RSA or ECDSA keys. Sign with ML-DSA (FIPS 204; .NET 10 CmsSigner accepts an MLDsa key); for firmware and software signing, LMS or XMSS (NIST SP 800-208).
+  PQC040  Certificates   → Reissue with ML-DSA (FIPS 204) or Composite ML-DSA certificates as CAs and peers support them; replace anything valid past 2030 first (NIST IR 8547).
+

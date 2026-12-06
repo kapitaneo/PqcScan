@@ -1,0 +1,236 @@
+# PqcScan
+
+Finds quantum-vulnerable cryptography in .NET repositories: RSA, ECDSA, ECDH, DSA and EdDSA in C#,
+JOSE algorithms, TLS versions, SSH key types, CMS signing, the ASP.NET Core Data Protection key ring,
+certificates and committed private keys. It writes a **CycloneDX 1.6 CBOM** (Cryptography Bill of
+Materials) and **SARIF** for GitHub code scanning, and checks against NIST IR 8547 or, with
+`--profile cnsa2`, NSA's CNSA 2.0.
+
+NIST IR 8547 (final, October 2026) deprecates RSA, ECDSA and EdDSA after 2030 at every key size and
+disallows them after 2035. The first step of any migration is knowing where that crypto lives. PqcScan
+answers that for a .NET codebase in seconds.
+
+```
+Quantum-vulnerable cryptography
+  KeyExchange.cs
+    9:26    CRITICAL  PQC003  ECDH P-256 · keygen            using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    10:16   CRITICAL  PQC003  ECDH P-256 · keyderive         return ecdh.DeriveKeyMaterial(peer);
+    14:9    CRITICAL  PQC001  RSA · encrypt                  recipient.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
+  TokenService.cs
+    11:33   HIGH      PQC001  RSA-2048 · keygen              private readonly RSA _rsa = RSA.Create(2048);
+    14:32   HIGH      PQC001  RSA-2048 · other               new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    14:58   HIGH      PQC010  RS256 (JOSE) · sign            new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+  appsettings.json
+    4:18    HIGH      PQC010  RS256 (JOSE) · sign            "Algorithm": "RS256"
+
+Quantum-safe and hybrid (inventory)
+  PostQuantum.cs
+    9:27    SAFE      PQC100  ML-KEM-768 · keygen            using MLKem kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+    12:30   SAFE      PQC101  ML-DSA-65 · keygen             using MLDsa signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+```
+
+(Output for [`samples/Demo`](samples/Demo), shortened.)
+
+## Run it
+
+Requires the .NET 10 SDK.
+
+```bash
+# straight from the repo
+dotnet run --project src -- path/to/your/solution
+
+# or install as a global tool from a local build
+dotnet pack src -c Release -o nupkg
+dotnet tool install -g PqcScan --add-source ./nupkg
+pqcscan path/to/your/solution --cbom cbom.json --sarif pqcscan.sarif
+```
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `[path]` | Folder or file to scan. Default: current folder |
+| `--profile nist\|cnsa2` | `nist` (default): quantum-vulnerable cryptography (NIST IR 8547). `cnsa2`: also what CNSA 2.0 does not allow, see [Profiles](#profiles) |
+| `--cbom <file>` | Also write a CycloneDX 1.6 CBOM (JSON) |
+| `--sarif <file>` | Also write SARIF 2.1.0 for GitHub code scanning (Critical, High and Medium findings) |
+| `--fail-on none\|medium\|high\|critical` | Exit code 1 if findings reach this level (for CI). Default: `none` |
+| `--exclude <dir>` | Skip folders with this name, repeatable. `bin`, `obj`, `.git`, `node_modules` are always skipped |
+| `--no-color` | Plain output (also when `NO_COLOR` is set or output is redirected) |
+| `--version` | Print the version |
+
+Exit codes: `0` done, `1` findings at or above `--fail-on`, `2` bad arguments or scan error.
+
+## What it finds
+
+| Rule | Algorithm | Severity | Detected in |
+| --- | --- | --- | --- |
+| PQC001 | RSA | High (signatures), Critical (encrypt / key transport) | `RSA`, `RSACng`, `RSACryptoServiceProvider`, RSA formatters, `GetRSAPrivateKey()`, IdentityModel `RsaSecurityKey`, BouncyCastle RSA |
+| PQC002 | ECDSA | High | `ECDsa*`, `GetECDsaPrivateKey()`, IdentityModel `ECDsaSecurityKey`, BouncyCastle `ECDsaSigner` |
+| PQC003 | ECDH, DH, X25519 | Critical | `ECDiffieHellman*`, BouncyCastle agreements, NSec `KeyAgreementAlgorithm.X25519` |
+| PQC004 | DSA | Critical | `DSA*`, BouncyCastle `DsaSigner` |
+| PQC005 | EdDSA | High | BouncyCastle `Ed25519Signer`, NSec `SignatureAlgorithm.Ed25519` |
+| PQC010 | JOSE algorithms | High / Critical | `"RS256"`, `"ES256"`, `"PS256"`, `"RSA-OAEP"`, `"ECDH-ES"`... in C# strings, `SecurityAlgorithms.*` and `*.json` config |
+| PQC020 | RSA (Data Protection) | Critical | `ProtectKeysWithCertificate`, `ProtectKeysWithAzureKeyVault`: the ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key |
+| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols` |
+| PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
+| PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
+| PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Notes certificates valid past 2030 |
+| PQC041 | Private keys | Critical | PEM private key blocks in those files; `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
+| PQC050 | AES below 256 bits | Medium, `cnsa2` only | `aes.KeySize = 128`, `new AesCng { KeySize = 192 }` |
+| PQC051 | SHA-1, SHA-256 | Medium, `cnsa2` only | `SHA256.HashData`, `SHA1.Create()`, `HashAlgorithmName.SHA256`, `HMACSHA256` |
+| PQC100–103 | ML-KEM, ML-DSA, SLH-DSA, Composite ML-DSA | Safe; Medium in `cnsa2` outside CNSA 2.0 | .NET 10 `System.Security.Cryptography` PQC types, JOSE `"ML-DSA-65"` |
+
+**Critical** means key agreement or encryption: data captured today can be decrypted later
+("harvest now, decrypt later"). **High** means signatures: forgeable once a large quantum
+computer exists, deprecated after 2030. **Medium** means not quantum-vulnerable but in the way:
+TLS 1.2 without TLS 1.3 cannot negotiate a hybrid ML-KEM key exchange, and in the `cnsa2` profile,
+anything outside CNSA 2.0.
+
+Key sizes, curves and parameter sets are read from code where possible: `RSA.Create(2048)` → RSA-2048,
+`ECCurve.NamedCurves.nistP256` → P-256, `MLKemAlgorithm.MLKem768` → ML-KEM-768. For calls such as
+`_rsa.SignData(...)` PqcScan follows `_rsa` back to where it was created.
+
+## Profiles
+
+`--profile nist` (the default) reports quantum-vulnerable cryptography per NIST IR 8547 and lists
+quantum-safe algorithms as inventory.
+
+`--profile cnsa2` checks the same code against NSA's CNSA 2.0 suite:
+
+- ML-KEM-512/768, ML-DSA-44/65, SLH-DSA, and ML-KEM or ML-DSA whose parameter set cannot be read
+  become **Medium**: CNSA 2.0 requires ML-KEM-1024 and ML-DSA-87.
+- AES below 256 bits (PQC050) and SHA-1 or SHA-256 (PQC051) are reported as **Medium** where the
+  code names them explicitly.
+- Quantum-vulnerable findings keep their severity and get notes: ECDH/ECDSA curves other than P-384
+  and P-521 (or an unknown curve), RSA and DH below 3072 bits, and DSA, EdDSA and X25519, which are
+  in neither CNSA 1.0 nor CNSA 2.0. JOSE and SSH names are checked as the algorithm behind them.
+- TLS 1.2 without TLS 1.3 also notes that CNSA 2.0 needs TLS 1.3 with ML-KEM-1024
+  (X25519MLKEM768 uses ML-KEM-768).
+- A readiness block sums it up:
+
+```
+CNSA 2.0 readiness
+  Key establishment  ML-KEM-1024                        not ready  RSA ×3, ECDH P-256 ×2, ML-KEM-768 ×2, TLS 1.2 ×2, TLS 1.1 ×1
+  Symmetric          AES-256                            not ready  AES-128 ×1
+  Hashing            SHA-384 / SHA-512                  not ready  SHA-256 ×2
+  Certificates       ML-DSA-87 certificates             not ready  RSA-2048 ×1
+  CNSSP 15: CNSA 2.0 is required in all new NSS acquisitions from January 1, 2027.
+```
+
+(Shortened, from `samples/Demo`.) The January 1, 2027 date for new National Security Systems
+acquisitions comes from CNSSP 15 as quoted in NSA's
+[CNSA 2.0 FAQ v2.2](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_v2.2.PDF).
+The interim CNSA 1.0 minimums used in the notes (RSA-3072, P-384) follow NSA's advisory
+[Immediate Actions to Push Toward Post-Quantum (PP-26-4956)](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF).
+
+## CBOM
+
+`--cbom cbom.json` writes one `cryptographic-asset` component per algorithm and parameter set, with:
+
+- `cryptoProperties.algorithmProperties`: `primitive`, `parameterSetIdentifier`, `cryptoFunctions`,
+  `classicalSecurityLevel`, `nistQuantumSecurityLevel` (0 for quantum-vulnerable)
+- `evidence.occurrences`: every file, line, column and symbol where it is used
+- `properties`: the PqcScan rule, quantum status and recommendation
+
+Beyond algorithms:
+
+- **Certificates**: a `certificate` component (`certificateProperties`: subject, issuer, validity,
+  format, extension) whose `signatureAlgorithmRef` points at the signature algorithm and whose
+  `subjectPublicKeyRef` points at a `related-crypto-material` public key, which in turn names its
+  algorithm (`algorithmRef`).
+- **Private keys**: a `related-crypto-material` component of type `private-key` with its format and
+  location only. The key itself is never written.
+- **TLS versions**: `protocol` components with `protocolProperties.type` and `version`.
+- With `--profile cnsa2`, the profile is recorded in `metadata.properties`.
+
+Any tool that reads CycloneDX 1.6 can load it.
+
+## SARIF (GitHub code scanning)
+
+`--sarif pqcscan.sarif` writes SARIF 2.1.0 with one rule per PqcScan rule (the recommendation is the
+rule's help text) and one result per finding: Critical → `error`, High → `warning`, Medium → `note`.
+Quantum-safe inventory stays in the console report and the CBOM.
+
+Paths are relative to the git repository root, which is how GitHub resolves them; outside a
+repository they are relative to the scanned folder (`%SRCROOT%`). `upload-sarif` adds the
+fingerprints GitHub uses to track alerts between runs. To upload both profiles, run the scan twice
+and give each upload its own `category`.
+
+## In CI (GitHub Actions)
+
+```yaml
+name: pqc-scan
+on: [push, pull_request]
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload-sarif creates code scanning alerts
+      actions: read            # needed by upload-sarif in private repositories
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install PqcScan
+        run: |
+          git clone --depth 1 https://github.com/kapitaneo/PqcScan /tmp/pqcscan
+          dotnet pack /tmp/pqcscan/src -c Release -o /tmp/nupkg
+          dotnet tool install -g PqcScan --add-source /tmp/nupkg
+      - name: Scan
+        run: pqcscan . --cbom cbom.json --sarif pqcscan.sarif --fail-on critical
+      # Upload even when --fail-on failed the scan step, as long as the files were written.
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('pqcscan.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: pqcscan.sarif
+          category: pqcscan
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('cbom.json') != '' }}
+        with:
+          name: cbom
+          path: cbom.json
+```
+
+Alerts appear under **Security → Code scanning**.
+
+## How it works
+
+- All `.cs` files go into one Roslyn compilation that references the running .NET 10 runtime, so
+  calls into `System.Security.Cryptography` resolve semantically, including inheritance
+  (`RSACng` is RSA) and methods that return keys (`GetRSAPrivateKey()`).
+- When the ASP.NET Core shared framework is installed next to the runtime (it comes with the .NET
+  SDK), it is referenced too, so Data Protection, Kestrel options and
+  `System.Security.Cryptography.Pkcs` resolve. Without it those APIs are matched by name, with the
+  same findings.
+- Third-party libraries (Microsoft.IdentityModel, BouncyCastle, NSec) are not referenced, so their
+  types are matched by name.
+- JSON files are searched for JOSE `alg` values and SSH key types.
+- Certificate files are parsed with `X509CertificateLoader`. Private keys are recognized by their
+  PEM label alone, and PKCS#12 files are never opened, so no password is ever tried.
+
+## Limitations
+
+- C#, JSON and certificate/key files only: no VB.NET, F#, Razor or XML config.
+- No full data-flow analysis: a key created in one method and passed around may show without a size.
+- Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
+- TLS versions set in configuration (such as Kestrel's `SslProtocols` in `appsettings.json`) or left
+  to the OS are not read.
+- Private keys are looked for in `.pem`, `.crt`, `.cer`, `.der`, `.pfx` and `.p12` files, not in
+  other extensions such as `.key`.
+- SSH algorithm lists in one string (`"ssh-ed25519,rsa-sha2-512"`) are not split.
+- A `CmsSigner` built from a certificate alone is reported as High even if its key is ML-DSA; only a
+  signer given an `MLDsa`, `SlhDsa` or `CompositeMLDsa` key directly counts as quantum-safe.
+- Certificates and keys in HSMs, Key Vault or certificate stores are outside its view.
+
+## Roadmap
+
+- Roslyn analyzer package: the same rules as warnings in the IDE
+- `.csproj` / solution loading for exact project references
+
+## License
+
+MIT

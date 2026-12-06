@@ -491,7 +491,8 @@
           "cryptoFunctions": [
             "keygen",
             "other",
-            "sign"
+            "sign",
+            "verify"
           ],
           "parameterSetIdentifier": "2048",
           "classicalSecurityLevel": 112,
@@ -521,6 +522,13 @@
             "offset": 9,
             "symbol": "RSA.SignData",
             "additionalContext": "PQC001 high sign"
+          },
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030)"
           }
         ]
       },
@@ -528,6 +536,10 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
         },
         {
           "name": "pqcscan:quantumStatus",
@@ -538,6 +550,95 @@
           "value": "Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203)."
         }
       ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/signature/sha256withrsaencryption",
+      "name": "sha256WithRSAEncryption",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.11"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/certs-demo-rsa2048-crt-1",
+      "name": "CN=demo.pqcscan.example, O=PqcScan Demo",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=demo.pqcscan.example, O=PqcScan Demo",
+          "issuerName": "CN=demo.pqcscan.example, O=PqcScan Demo",
+          "notValidBefore": "2026-12-01T00:00:00Z",
+          "notValidAfter": "2032-12-01T00:00:00Z",
+          "signatureAlgorithmRef": "crypto/signature/sha256withrsaencryption",
+          "subjectPublicKeyRef": "crypto/public-key/certs-demo-rsa2048-crt-1",
+          "certificateFormat": "X.509",
+          "certificateExtension": "crt"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-rsa2048.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; outlives the NIST IR 8547 deprecation date (2030)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Reissue with ML-DSA (FIPS 204) or Composite ML-DSA certificates as CAs and peers support them; replace anything valid past 2030 first (NIST IR 8547)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/public-key/certs-demo-rsa2048-crt-1",
+      "name": "RSA-2048 public key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "crypto/rsa-2048",
+          "size": 2048
+        }
+      }
     }
   ]
 }

@@ -59,9 +59,14 @@ public static class Profiles
         }
     }
 
-    /// <summary>The "CNSA 2.0 readiness" row a finding belongs to (see Catalog.Cnsa2Readiness).</summary>
-    public static string Cnsa2Category(Finding finding)
+    /// <summary>
+    /// The "CNSA 2.0 readiness" row a finding belongs to (see Catalog.Cnsa2Readiness); null for private keys
+    /// in the repository, which are a secrets problem whatever the algorithm.
+    /// </summary>
+    public static string? Cnsa2Category(Finding finding)
     {
+        if (finding.Kind == AssetKind.PrivateKey) return null;
+        if (finding.Kind == AssetKind.Certificate) return "Certificates";
         var (family, _) = Catalog.Underlying(finding.Family, finding.Parameter);
         if (family.Primitive == "block-cipher") return "Symmetric";
         if (family.Primitive is "hash" or "mac") return "Hashing";

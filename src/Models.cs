@@ -35,6 +35,32 @@ public sealed record AlgorithmFamily(
 /// </summary>
 public sealed record Rule(string Id, string Title, string Recommendation, string? Cnsa2Recommendation = null);
 
+/// <summary>What a finding is about; decides how the CBOM records it.</summary>
+public enum AssetKind
+{
+    /// <summary>An algorithm used in code or config.</summary>
+    Algorithm,
+
+    /// <summary>An X.509 certificate file (PQC040); Family and Parameter describe its public key.</summary>
+    Certificate,
+
+    /// <summary>Private key material in the repository (PQC041).</summary>
+    PrivateKey,
+}
+
+/// <summary>What PqcScan reads from an X.509 certificate. Times are UTC.</summary>
+public sealed record CertificateInfo(
+    string Subject,
+    string Issuer,
+    DateTimeOffset NotBefore,
+    DateTimeOffset NotAfter,
+    string SignatureAlgorithm,      // e.g. "sha256WithRSAEncryption"
+    string SignatureAlgorithmOid,
+    AlgorithmFamily? SignatureFamily,
+    int? KeySize,                   // public key size in bits, where the algorithm has one
+    string Format,                  // CycloneDX certificateFormat: "X.509"
+    string Extension);              // CycloneDX certificateExtension: "crt", "pem", "cer", "der"
+
 /// <summary>One place in the code where a cryptographic algorithm is used.</summary>
 public sealed record Finding(
     AlgorithmFamily Family,
@@ -53,6 +79,19 @@ public sealed record Finding(
     /// <summary>Extra context printed under the finding, e.g. a CNSA 2.0 note.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 
+    public AssetKind Kind { get; init; } = AssetKind.Algorithm;
+
+    /// <summary>Set for AssetKind.Certificate.</summary>
+    public CertificateInfo? Certificate { get; init; }
+
+    /// <summary>What the report shows next to the asset: the function, or for files what was found ("certificate", "in repository").</summary>
+    public string What => Kind switch
+    {
+        AssetKind.Certificate => "certificate",
+        AssetKind.PrivateKey => "in repository",
+        _ => Function,
+    };
+
     /// <summary>Name of the cryptographic asset, e.g. "RSA-2048", "ECDSA P-256", "RS256 (JOSE)".</summary>
     public string AssetName => Catalog.AssetName(Family, Parameter);
 }
@@ -62,4 +101,5 @@ public sealed record ScanResult(
     int CSharpFiles,
     int JsonFiles,
     IReadOnlyList<Finding> Findings,
-    Profile Profile = Profile.Nist);
+    Profile Profile = Profile.Nist,
+    int CertificateFiles = 0);

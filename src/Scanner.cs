@@ -34,16 +34,19 @@ public sealed class Scanner(ScanOptions options)
         var csFiles = files.Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).ToList();
         var jsonFiles = files.Where(IsScannableJson).ToList();
 
+        var certificateFiles = files.Where(CertificateScanner.IsCertificateOrKeyFile).ToList();
+
         var findings = new List<Finding>();
         findings.AddRange(ScanCSharp(root, csFiles));
         findings.AddRange(ScanJson(root, jsonFiles));
+        findings.AddRange(CertificateScanner.Scan(certificateFiles, file => Relative(root, file)));
 
         var ordered = Profiles.Apply(findings, options.Profile)
             .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId))
             .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
             .ToList();
 
-        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile);
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count);
     }
 
     // ---------------- files ----------------

@@ -21,7 +21,8 @@ public static class ConsoleReport
 
         output.WriteLine(Bold($"PqcScan {Cli.Version}"));
         string profile = cnsa2 ? " · profile cnsa2 (CNSA 2.0)" : "";
-        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files){profile}"));
+        string certificates = result.CertificateFiles > 0 ? $", {result.CertificateFiles} certificate/key files" : "";
+        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files{certificates}){profile}"));
         output.WriteLine();
 
         // Critical/High are quantum-vulnerable, Info is the quantum-safe inventory; Medium sits in between.
@@ -45,7 +46,7 @@ public static class ConsoleReport
                 foreach (var f in group)
                 {
                     string where = $"{f.Line}:{f.Column}".PadRight(8);
-                    string what = $"{f.AssetName} · {f.Function}".PadRight(30);
+                    string what = $"{f.AssetName} · {f.What}".PadRight(30);
                     output.WriteLine($"    {where}{SeverityLabel(f.Severity)}  {f.RuleId}  {what} {Dim(f.Snippet)}");
                     foreach (string note in f.Notes)
                     {

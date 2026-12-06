@@ -58,8 +58,14 @@ public static partial class Catalog
     public static readonly AlgorithmFamily Hmac = new("HMAC", "PQC051", "HMAC", QuantumStatus.Safe, "mac",
         "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs).", OnlyIn: Profile.Cnsa2);
 
+    // ---- Key material in the repository (PQC041): Critical whatever the algorithm ----
+
+    public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
+        "Private key committed to the repository: anyone with a copy can sign or decrypt as its owner. " +
+        "Remove it from the history, rotate the key, and load keys from a secret store or HSM.");
+
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -150,10 +156,104 @@ public static partial class Catalog
         "The key ring is encrypted with an RSA key, and the Azure Key Vault encryptor's content key is AES-128. " +
         "CNSA 2.0: ML-KEM-1024 or AES-256 key wrap in a custom IXmlEncryptor; lock down the key store now.");
 
+    public static readonly Rule Certificates = new("PQC040", "Certificates",
+        "Reissue with ML-DSA (FIPS 204) or Composite ML-DSA certificates as CAs and peers support them; " +
+        "replace anything valid past 2030 first (NIST IR 8547).",
+        Cnsa2Recommendation:
+        "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956).");
+
     public static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>(StringComparer.Ordinal)
     {
         [DataProtectionKeys.Id] = DataProtectionKeys,
+        [Certificates.Id] = Certificates,
     };
+
+    // ---- Certificate and key files (PQC040, PQC041) ----
+
+    /// <summary>Files read as X.509 certificates (PEM or DER) and searched for PEM private key blocks.</summary>
+    public static readonly IReadOnlySet<string> CertificateExtensions =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pem", ".crt", ".cer", ".der" };
+
+    /// <summary>PKCS#12 containers: reported as present, never opened (no password is tried).</summary>
+    public static readonly IReadOnlySet<string> Pkcs12Extensions =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pfx", ".p12" };
+
+    /// <summary>PEM labels of X.509 certificates.</summary>
+    public static readonly IReadOnlySet<string> CertificatePemLabels =
+        new HashSet<string>(StringComparer.Ordinal) { "CERTIFICATE", "X509 CERTIFICATE" };
+
+    /// <summary>PEM labels of private keys and the format each one names; any other "... PRIVATE KEY" label counts too.</summary>
+    public static readonly IReadOnlyDictionary<string, string> PrivateKeyPemLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["PRIVATE KEY"] = "PKCS#8",
+        ["ENCRYPTED PRIVATE KEY"] = "encrypted PKCS#8",
+        ["RSA PRIVATE KEY"] = "RSA PKCS#1",
+        ["EC PRIVATE KEY"] = "EC SEC1",
+        ["DSA PRIVATE KEY"] = "DSA",
+        ["OPENSSH PRIVATE KEY"] = "OpenSSH",
+    };
+
+    [GeneratedRegex("^-----BEGIN (?<label>[A-Z0-9 ]*PRIVATE KEY)-----", RegexOptions.Multiline)]
+    public static partial Regex PrivateKeyPemRegex();
+
+    /// <summary>SubjectPublicKeyInfo algorithm OIDs. EC keys take their curve from the parameters (see CurveOids).</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string? Parameter)> PublicKeyOids =
+        new Dictionary<string, (AlgorithmFamily, string?)>(StringComparer.Ordinal)
+        {
+            ["1.2.840.113549.1.1.1"] = (Rsa, null),       // rsaEncryption
+            ["1.2.840.113549.1.1.10"] = (Rsa, null),      // RSASSA-PSS
+            ["1.2.840.10045.2.1"] = (Ecdsa, null),        // id-ecPublicKey
+            ["1.2.840.10040.4.1"] = (Dsa, null),          // id-dsa
+            ["1.3.101.110"] = (X25519, "X25519"),
+            ["1.3.101.111"] = (X25519, "X448"),
+            ["1.3.101.112"] = (EdDsa, "Ed25519"),
+            ["1.3.101.113"] = (EdDsa, "Ed448"),
+            ["2.16.840.1.101.3.4.3.17"] = (MlDsa, "ML-DSA-44"),
+            ["2.16.840.1.101.3.4.3.18"] = (MlDsa, "ML-DSA-65"),
+            ["2.16.840.1.101.3.4.3.19"] = (MlDsa, "ML-DSA-87"),
+            ["2.16.840.1.101.3.4.4.1"] = (MlKem, "ML-KEM-512"),
+            ["2.16.840.1.101.3.4.4.2"] = (MlKem, "ML-KEM-768"),
+            ["2.16.840.1.101.3.4.4.3"] = (MlKem, "ML-KEM-1024"),
+        };
+
+    /// <summary>Named curve OIDs, named as ParameterFromName names them in code.</summary>
+    public static readonly IReadOnlyDictionary<string, string> CurveOids = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["1.2.840.10045.3.1.7"] = "P-256",
+        ["1.3.132.0.34"] = "P-384",
+        ["1.3.132.0.35"] = "P-521",
+        ["1.3.132.0.10"] = "secp256k1",
+        ["1.3.36.3.3.2.8.1.1.7"] = "brainpoolP256r1",
+        ["1.3.36.3.3.2.8.1.1.11"] = "brainpoolP384r1",
+        ["1.3.36.3.3.2.8.1.1.13"] = "brainpoolP512r1",
+    };
+
+    /// <summary>Certificate signature algorithm OIDs: the name used in the CBOM and the family behind it.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Name, AlgorithmFamily Family)> SignatureAlgorithmOids =
+        new Dictionary<string, (string, AlgorithmFamily)>(StringComparer.Ordinal)
+        {
+            ["1.2.840.113549.1.1.5"] = ("sha1WithRSAEncryption", Rsa),
+            ["1.2.840.113549.1.1.11"] = ("sha256WithRSAEncryption", Rsa),
+            ["1.2.840.113549.1.1.12"] = ("sha384WithRSAEncryption", Rsa),
+            ["1.2.840.113549.1.1.13"] = ("sha512WithRSAEncryption", Rsa),
+            ["1.2.840.113549.1.1.10"] = ("RSASSA-PSS", Rsa),
+            ["1.2.840.10045.4.1"] = ("ecdsa-with-SHA1", Ecdsa),
+            ["1.2.840.10045.4.3.2"] = ("ecdsa-with-SHA256", Ecdsa),
+            ["1.2.840.10045.4.3.3"] = ("ecdsa-with-SHA384", Ecdsa),
+            ["1.2.840.10045.4.3.4"] = ("ecdsa-with-SHA512", Ecdsa),
+            ["1.2.840.10040.4.3"] = ("dsa-with-sha1", Dsa),
+            ["2.16.840.1.101.3.4.3.2"] = ("dsa-with-sha256", Dsa),
+            ["1.3.101.112"] = ("Ed25519", EdDsa),
+            ["1.3.101.113"] = ("Ed448", EdDsa),
+            ["2.16.840.1.101.3.4.3.17"] = ("ML-DSA-44", MlDsa),
+            ["2.16.840.1.101.3.4.3.18"] = ("ML-DSA-65", MlDsa),
+            ["2.16.840.1.101.3.4.3.19"] = ("ML-DSA-87", MlDsa),
+        };
+
+    /// <summary>NIST IR 8547 deprecates RSA, ECDSA and EdDSA after 2030.</summary>
+    public static readonly DateTimeOffset NistDeprecation = new(2030, 12, 31, 23, 59, 59, TimeSpan.Zero);
+
+    public const string OutlivesDeprecationNote = "outlives the NIST IR 8547 deprecation date (2030)";
 
     // ---- ASP.NET Core Data Protection: key ring encryption at rest (PQC020) ----
     // Both extension classes live in this namespace: DataProtectionBuilderExtensions (ASP.NET Core shared framework)
@@ -317,6 +417,7 @@ public static partial class Catalog
     {
         if (parameter is null) return family.Title;
         if (family == Jose) return $"{parameter} (JOSE)";
+        if (family == PrivateKeyMaterial) return $"{family.Title} ({parameter})";
         if (parameter.StartsWith(family.Title, StringComparison.Ordinal)) return parameter;
         if (family == CompositeMlDsa || family == EdDsa || family == X25519) return parameter;
         return parameter.All(char.IsDigit) ? $"{family.Title}-{parameter}" : $"{family.Title} {parameter}";
@@ -463,6 +564,7 @@ public static partial class Catalog
         ("Signatures", "ML-DSA-87; LMS/XMSS for firmware"),
         ("Symmetric", "AES-256"),
         ("Hashing", "SHA-384 / SHA-512"),
+        ("Certificates", "ML-DSA-87 certificates"),
     ];
 
     /// <summary>Verified in the NSA CNSA 2.0 FAQ v2.2 (October 2026), "Timeframe".</summary>

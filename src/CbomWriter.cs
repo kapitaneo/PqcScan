@@ -6,6 +6,9 @@ namespace PqcScan;
 /// <summary>
 /// Writes a CycloneDX 1.6 Cryptography Bill of Materials (CBOM): one cryptographic-asset
 /// component per algorithm and parameter set, with every place it occurs as evidence.
+/// Certificate files add a certificate component, its subject public key (related-crypto-material
+/// pointing at the algorithm) and its signature algorithm; private keys add a related-crypto-material
+/// component without a value.
 /// </summary>
 public static class CbomWriter
 {
@@ -13,7 +16,8 @@ public static class CbomWriter
     {
         var components = new JsonArray();
 
-        foreach (var asset in result.Findings.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName))
+        var algorithms = result.Findings.Where(f => f.Kind != AssetKind.PrivateKey);
+        foreach (var asset in algorithms.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName))
         {
             var family = asset.Key.Family;
             string? parameter = asset.Key.Parameter;
@@ -37,15 +41,6 @@ public static class CbomWriter
             };
             if (Catalog.OidFor(family, parameter) is string oid) cryptoProperties["oid"] = oid;
 
-            var occurrences = new JsonArray(asset.Select(f => (JsonNode)new JsonObject
-            {
-                ["location"] = f.File,
-                ["line"] = f.Line,
-                ["offset"] = f.Column,
-                ["symbol"] = f.Symbol,
-                ["additionalContext"] = AdditionalContext(f),
-            }).ToArray());
-
             // CycloneDX properties allow repeated names: one pqcscan:rule per rule that reported this asset.
             var properties = new JsonArray();
             foreach (string rule in asset.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
@@ -58,12 +53,27 @@ public static class CbomWriter
             components.Add(new JsonObject
             {
                 ["type"] = "cryptographic-asset",
-                ["bom-ref"] = $"crypto/{Slug(asset.First().AssetName)}",
+                ["bom-ref"] = AlgorithmRef(asset.First()),
                 ["name"] = asset.First().AssetName,
                 ["cryptoProperties"] = cryptoProperties,
-                ["evidence"] = new JsonObject { ["occurrences"] = occurrences },
+                ["evidence"] = Evidence(asset),
                 ["properties"] = properties,
             });
+        }
+
+        var certificates = result.Findings.Where(f => f is { Kind: AssetKind.Certificate, Certificate: not null }).ToList();
+        foreach (var signature in certificates.GroupBy(f => f.Certificate!.SignatureAlgorithmOid).OrderBy(g => g.First().Certificate!.SignatureAlgorithm, StringComparer.Ordinal))
+        {
+            components.Add(SignatureAlgorithm(signature.First().Certificate!, signature));
+        }
+        foreach (var f in certificates)
+        {
+            components.Add(Certificate(f, result.Profile));
+            components.Add(PublicKey(f));
+        }
+        foreach (var f in result.Findings.Where(f => f.Kind == AssetKind.PrivateKey))
+        {
+            components.Add(PrivateKey(f, result.Profile));
         }
 
         var metadata = new JsonObject
@@ -103,10 +113,147 @@ public static class CbomWriter
         return bom.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
+    // ---------------- certificates and keys ----------------
+
+    /// <summary>A certificate's signature algorithm, e.g. sha256WithRSAEncryption; certificateProperties.signatureAlgorithmRef points here.</summary>
+    private static JsonObject SignatureAlgorithm(CertificateInfo info, IEnumerable<Finding> certificates)
+    {
+        var algorithm = new JsonObject
+        {
+            ["primitive"] = "signature",
+            ["cryptoFunctions"] = new JsonArray("verify"),
+        };
+        if (info.SignatureFamily is { } family && Catalog.NistQuantumLevel(family, info.SignatureAlgorithm) is int quantum)
+        {
+            algorithm["nistQuantumSecurityLevel"] = quantum;
+        }
+
+        var cryptoProperties = new JsonObject
+        {
+            ["assetType"] = "algorithm",
+            ["algorithmProperties"] = algorithm,
+        };
+        if (info.SignatureAlgorithmOid.Length > 0) cryptoProperties["oid"] = info.SignatureAlgorithmOid;
+
+        var component = new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = SignatureRef(info),
+            ["name"] = info.SignatureAlgorithm,
+            ["cryptoProperties"] = cryptoProperties,
+            ["evidence"] = Evidence(certificates),
+        };
+        if (info.SignatureFamily is { } signatureFamily)
+        {
+            component["properties"] = new JsonArray(Property("pqcscan:quantumStatus", signatureFamily.Status.ToString().ToLowerInvariant()));
+        }
+        return component;
+    }
+
+    private static JsonObject Certificate(Finding f, Profile profile)
+    {
+        var info = f.Certificate!;
+        return new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = $"crypto/certificate/{FileRef(f)}",
+            ["name"] = info.Subject.Length > 0 ? info.Subject : f.File,
+            ["cryptoProperties"] = new JsonObject
+            {
+                ["assetType"] = "certificate",
+                ["certificateProperties"] = new JsonObject
+                {
+                    ["subjectName"] = info.Subject,
+                    ["issuerName"] = info.Issuer,
+                    ["notValidBefore"] = Timestamp(info.NotBefore),
+                    ["notValidAfter"] = Timestamp(info.NotAfter),
+                    ["signatureAlgorithmRef"] = SignatureRef(info),
+                    ["subjectPublicKeyRef"] = $"crypto/public-key/{FileRef(f)}",
+                    ["certificateFormat"] = info.Format,
+                    ["certificateExtension"] = info.Extension,
+                },
+            },
+            ["evidence"] = Evidence([f]),
+            ["properties"] = new JsonArray(
+                Property("pqcscan:rule", f.RuleId),
+                Property("pqcscan:quantumStatus", f.Family.Status.ToString().ToLowerInvariant()),
+                Property("pqcscan:recommendation", Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
+        };
+    }
+
+    /// <summary>The certificate's subject public key; algorithmRef points at the algorithm component.</summary>
+    private static JsonObject PublicKey(Finding f)
+    {
+        var material = new JsonObject
+        {
+            ["type"] = "public-key",
+            ["algorithmRef"] = AlgorithmRef(f),
+        };
+        if (f.Certificate!.KeySize is int size) material["size"] = size;
+
+        return new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = $"crypto/public-key/{FileRef(f)}",
+            ["name"] = $"{f.AssetName} public key",
+            ["cryptoProperties"] = new JsonObject
+            {
+                ["assetType"] = "related-crypto-material",
+                ["relatedCryptoMaterialProperties"] = material,
+            },
+        };
+    }
+
+    /// <summary>A private key found in the repository. Never carries the key itself: no value, only where and in what format.</summary>
+    private static JsonObject PrivateKey(Finding f, Profile profile)
+    {
+        var material = new JsonObject { ["type"] = "private-key" };
+        if (f.Parameter is not null) material["format"] = f.Parameter;
+
+        return new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = $"crypto/private-key/{FileRef(f)}",
+            ["name"] = f.AssetName,
+            ["cryptoProperties"] = new JsonObject
+            {
+                ["assetType"] = "related-crypto-material",
+                ["relatedCryptoMaterialProperties"] = material,
+            },
+            ["evidence"] = Evidence([f]),
+            ["properties"] = new JsonArray(
+                Property("pqcscan:rule", f.RuleId),
+                Property("pqcscan:recommendation", Profiles.Recommendation(f.Family, profile))),
+        };
+    }
+
+    // ---------------- helpers ----------------
+
+    private static string AlgorithmRef(Finding f) => $"crypto/{Slug(f.AssetName)}";
+
+    private static string SignatureRef(CertificateInfo info) => $"crypto/signature/{Slug(info.SignatureAlgorithm)}";
+
+    /// <summary>File and line, so that several certificates or keys in one PEM file get their own refs.</summary>
+    private static string FileRef(Finding f) => $"{Slug(f.File)}-{f.Line}";
+
+    private static string Timestamp(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+    private static JsonObject Evidence(IEnumerable<Finding> findings) => new()
+    {
+        ["occurrences"] = new JsonArray(findings.Select(f => (JsonNode)new JsonObject
+        {
+            ["location"] = f.File,
+            ["line"] = f.Line,
+            ["offset"] = f.Column,
+            ["symbol"] = f.Symbol,
+            ["additionalContext"] = AdditionalContext(f),
+        }).ToArray()),
+    };
+
     /// <summary>"PQC001 high sign", followed by any notes: "PQC100 medium keygen; CNSA 2.0 requires ML-KEM-1024".</summary>
     private static string AdditionalContext(Finding f)
     {
-        string context = $"{f.RuleId} {f.Severity.ToString().ToLowerInvariant()} {f.Function}";
+        string context = $"{f.RuleId} {f.Severity.ToString().ToLowerInvariant()} {f.What}";
         return f.Notes.Count == 0 ? context : $"{context}; {string.Join("; ", f.Notes)}";
     }
 

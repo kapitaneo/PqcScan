@@ -23,6 +23,60 @@
   "components": [
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/cms-signature",
+      "name": "CMS signature",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Signing.cs",
+            "line": 13,
+            "offset": 30,
+            "symbol": "new CmsSigner",
+            "additionalContext": "PQC032 high sign"
+          },
+          {
+            "location": "Signing.cs",
+            "line": 21,
+            "offset": 9,
+            "symbol": "SignedCms.CheckSignature",
+            "additionalContext": "PQC032 high verify"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC032"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:usage",
+          "value": "code/document signing"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Code/document signing with RSA or ECDSA keys. Sign with ML-DSA (FIPS 204; .NET 10 CmsSigner accepts an MLDsa key); for firmware and software signing, LMS or XMSS (NIST SP 800-208)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/dsa-1024",
       "name": "DSA-1024",
       "cryptoProperties": {
@@ -252,6 +306,47 @@
         {
           "name": "pqcscan:recommendation",
           "value": "ML-DSA-44/65/87 JOSE algorithms; check token size against cookie (~4 KB) and header limits."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ml-dsa",
+      "name": "ML-DSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Signing.cs",
+            "line": 28,
+            "offset": 30,
+            "symbol": "new CmsSigner",
+            "additionalContext": "PQC032 info sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC032"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "safe"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Quantum-safe (FIPS 204)."
         }
       ]
     },
@@ -548,6 +643,208 @@
         {
           "name": "pqcscan:recommendation",
           "value": "Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-dss--ssh",
+      "name": "ssh-dss (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-dss",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 6,
+            "offset": 31,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 critical sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Quantum-vulnerable SSH key type. Protect sessions now with the hybrid mlkem768x25519-sha256 key exchange (OpenSSH 9.9\u002B, the default from 10.0); plan ML-DSA keys as SSH implementations add them. OpenSSH 10.0 removed DSA."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-ed25519--ssh",
+      "name": "ssh-ed25519 (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-ed25519",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 5,
+            "offset": 22,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Quantum-vulnerable SSH key type. Protect sessions now with the hybrid mlkem768x25519-sha256 key exchange (OpenSSH 9.9\u002B, the default from 10.0); plan ML-DSA keys as SSH implementations add them. OpenSSH 10.0 removed DSA."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ssh-rsa--ssh",
+      "name": "ssh-rsa (SSH)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "parameterSetIdentifier": "ssh-rsa",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "deploy.json",
+            "line": 4,
+            "offset": 25,
+            "symbol": "JSON value",
+            "additionalContext": "PQC031 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC031"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Quantum-vulnerable SSH key type. Protect sessions now with the hybrid mlkem768x25519-sha256 key exchange (OpenSSH 9.9\u002B, the default from 10.0); plan ML-DSA keys as SSH implementations add them. OpenSSH 10.0 removed DSA."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls-1-1",
+      "name": "TLS 1.1",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.1"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Tls.cs",
+            "line": 19,
+            "offset": 9,
+            "symbol": "SslClientAuthenticationOptions.EnabledSslProtocols",
+            "additionalContext": "PQC030 high enabled; deprecated by RFC 8996"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC030"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Allow TLS 1.3 (SslProtocols.Tls12 | SslProtocols.Tls13, or SslProtocols.None to let the OS choose) so a hybrid ML-KEM key exchange (X25519MLKEM768) can be negotiated where the TLS stack supports it; remove SSL 3.0, TLS 1.0 and TLS 1.1."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls-1-2",
+      "name": "TLS 1.2",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Tls.cs",
+            "line": 13,
+            "offset": 37,
+            "symbol": "HttpClientHandler.SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)"
+          },
+          {
+            "location": "Tls.cs",
+            "line": 25,
+            "offset": 13,
+            "symbol": "HttpsConnectionAdapterOptions.SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC030"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Allow TLS 1.3 (SslProtocols.Tls12 | SslProtocols.Tls13, or SslProtocols.None to let the OS choose) so a hybrid ML-KEM key exchange (X25519MLKEM768) can be negotiated where the TLS stack supports it; remove SSL 3.0, TLS 1.0 and TLS 1.1."
         }
       ]
     },

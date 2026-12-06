@@ -1,0 +1,8 @@
+{
+  "Deploy": {
+    "Host": "deploy.example.test",
+    "HostKeyAlgorithm": "ssh-rsa",
+    "AuthorizedKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqcScanDemoKeyNotARealKey00000000000000000 deploy@demo",
+    "LegacyHostKeyAlgorithm": "ssh-dss"
+  }
+}

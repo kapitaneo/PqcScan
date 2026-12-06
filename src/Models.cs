@@ -27,7 +27,8 @@ public sealed record AlgorithmFamily(
     string Primitive,       // CycloneDX primitive: signature, pke, key-agree, kem, block-cipher, hash, mac
     string Recommendation,
     string? Oid = null,
-    Profile? OnlyIn = null); // reported only in this profile, e.g. AES-128 only matters for CNSA 2.0
+    Profile? OnlyIn = null,  // reported only in this profile, e.g. AES-128 only matters for CNSA 2.0
+    string? Usage = null);   // what the algorithm is used for when the API says so, e.g. "code/document signing"
 
 /// <summary>
 /// A rule that reports a use of an algorithm rather than the algorithm itself, e.g. PQC020: RSA protecting
@@ -46,7 +47,16 @@ public enum AssetKind
 
     /// <summary>Private key material in the repository (PQC041).</summary>
     PrivateKey,
+
+    /// <summary>A protocol version enabled in code (PQC030); Parameter is the version, e.g. "TLS 1.2".</summary>
+    Protocol,
 }
+
+/// <summary>
+/// A System.Security.Authentication.SslProtocols member PQC030 reports: display name, CycloneDX
+/// protocolProperties type and version, severity, and an optional note.
+/// </summary>
+public sealed record TlsVersion(string Name, string ProtocolType, string Version, Severity Severity, string? Note = null);
 
 /// <summary>What PqcScan reads from an X.509 certificate. Times are UTC.</summary>
 public sealed record CertificateInfo(
@@ -84,11 +94,12 @@ public sealed record Finding(
     /// <summary>Set for AssetKind.Certificate.</summary>
     public CertificateInfo? Certificate { get; init; }
 
-    /// <summary>What the report shows next to the asset: the function, or for files what was found ("certificate", "in repository").</summary>
+    /// <summary>What the report shows next to the asset: the function, or what was found ("certificate", "in repository", "enabled").</summary>
     public string What => Kind switch
     {
         AssetKind.Certificate => "certificate",
         AssetKind.PrivateKey => "in repository",
+        AssetKind.Protocol => "enabled",
         _ => Function,
     };
 

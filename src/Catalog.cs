@@ -58,6 +58,21 @@ public static partial class Catalog
     public static readonly AlgorithmFamily Hmac = new("HMAC", "PQC051", "HMAC", QuantumStatus.Safe, "mac",
         "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs).", OnlyIn: Profile.Cnsa2);
 
+    // ---- Protocols and signature formats (PQC030-PQC032) ----
+
+    public static readonly AlgorithmFamily Tls = new("TLS", "PQC030", "TLS", QuantumStatus.Vulnerable, "other",
+        "Allow TLS 1.3 (SslProtocols.Tls12 | SslProtocols.Tls13, or SslProtocols.None to let the OS choose) so a hybrid " +
+        "ML-KEM key exchange (X25519MLKEM768) can be negotiated where the TLS stack supports it; remove SSL 3.0, TLS 1.0 and TLS 1.1.");
+
+    public static readonly AlgorithmFamily Ssh = new("SSH", "PQC031", "SSH key", QuantumStatus.Vulnerable, "signature",
+        "Quantum-vulnerable SSH key type. Protect sessions now with the hybrid mlkem768x25519-sha256 key exchange " +
+        "(OpenSSH 9.9+, the default from 10.0); plan ML-DSA keys as SSH implementations add them. OpenSSH 10.0 removed DSA.");
+
+    public static readonly AlgorithmFamily Cms = new("CMS", "PQC032", "CMS signature", QuantumStatus.Vulnerable, "signature",
+        "Code/document signing with RSA or ECDSA keys. Sign with ML-DSA (FIPS 204; .NET 10 CmsSigner accepts an MLDsa key); " +
+        "for firmware and software signing, LMS or XMSS (NIST SP 800-208).",
+        Usage: "code/document signing");
+
     // ---- Key material in the repository (PQC041): Critical whatever the algorithm ----
 
     public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
@@ -65,7 +80,7 @@ public static partial class Catalog
         "Remove it from the history, rotate the key, and load keys from a secret store or HSM.");
 
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -269,6 +284,105 @@ public static partial class Catalog
             ["ProtectKeysWithAzureKeyVault"] = (Rsa, "encrypt", DataProtectionKeys),  // fixed KeyWrapAlgorithm.RsaOaep
         };
 
+    // ---- TLS protocol versions (PQC030) ----
+
+    /// <summary>Properties that set the enabled TLS versions, by declaring type. SocketsHttpHandler.SslOptions is an SslClientAuthenticationOptions.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TlsProtocolSettings = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["System.Net.Security.SslServerAuthenticationOptions"] = "EnabledSslProtocols",
+        ["System.Net.Security.SslClientAuthenticationOptions"] = "EnabledSslProtocols",
+        ["System.Net.Http.HttpClientHandler"] = "SslProtocols",
+        ["Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions"] = "SslProtocols",
+    };
+
+    public const string SslProtocolsType = "System.Security.Authentication.SslProtocols";
+
+    /// <summary>
+    /// SslProtocols members PQC030 reports. TLS 1.2 is reported only when TLS 1.3 is not also enabled:
+    /// hybrid ML-KEM key exchange exists only in TLS 1.3.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, TlsVersion> TlsVersions = new Dictionary<string, TlsVersion>(StringComparer.Ordinal)
+    {
+        ["Ssl2"] = new("SSL 2.0", "other", "2.0", Severity.High, "prohibited by RFC 6176"),
+        ["Ssl3"] = new("SSL 3.0", "other", "3.0", Severity.High, "prohibited by RFC 7568"),
+        ["Tls"] = new("TLS 1.0", "tls", "1.0", Severity.High, "deprecated by RFC 8996"),
+        ["Tls11"] = new("TLS 1.1", "tls", "1.1", Severity.High, "deprecated by RFC 8996"),
+        ["Tls12"] = new("TLS 1.2", "tls", "1.2", Severity.Medium, "TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)"),
+    };
+
+    public const string TlsVersionWithoutPqc = "Tls12";
+    public const string TlsVersionWithPqc = "Tls13";
+
+    /// <summary>Combined SslProtocols members, for when the value cannot be computed (SslProtocols.Default = Ssl3 | Tls).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> TlsCombinedNames = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["Default"] = ["Ssl3", "Tls"],
+    };
+
+    // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
+
+    /// <summary>SSH public key and signature algorithm names, with the algorithm behind them.</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string? Parameter)> SshKeyTypes =
+        new Dictionary<string, (AlgorithmFamily, string?)>(StringComparer.Ordinal)
+        {
+            ["ssh-rsa"] = (Rsa, null),
+            ["rsa-sha2-256"] = (Rsa, null),
+            ["rsa-sha2-512"] = (Rsa, null),
+            ["ssh-dss"] = (Dsa, null),
+            ["ecdsa-sha2-nistp256"] = (Ecdsa, "P-256"),
+            ["ecdsa-sha2-nistp384"] = (Ecdsa, "P-384"),
+            ["ecdsa-sha2-nistp521"] = (Ecdsa, "P-521"),
+            ["sk-ecdsa-sha2-nistp256@openssh.com"] = (Ecdsa, "P-256"),
+            ["ssh-ed25519"] = (EdDsa, "Ed25519"),
+            ["ssh-ed448"] = (EdDsa, "Ed448"),
+            ["sk-ssh-ed25519@openssh.com"] = (EdDsa, "Ed25519"),
+            ["ssh-rsa-cert-v01@openssh.com"] = (Rsa, null),
+            ["ssh-dss-cert-v01@openssh.com"] = (Dsa, null),
+            ["ecdsa-sha2-nistp256-cert-v01@openssh.com"] = (Ecdsa, "P-256"),
+            ["ecdsa-sha2-nistp384-cert-v01@openssh.com"] = (Ecdsa, "P-384"),
+            ["ecdsa-sha2-nistp521-cert-v01@openssh.com"] = (Ecdsa, "P-521"),
+            ["sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"] = (Ecdsa, "P-256"),
+            ["ssh-ed25519-cert-v01@openssh.com"] = (EdDsa, "Ed25519"),
+            ["sk-ssh-ed25519-cert-v01@openssh.com"] = (EdDsa, "Ed25519"),
+        };
+
+    /// <summary>
+    /// The key blob of a public key line ("ssh-ed25519 AAAAC3Nz... user@host") starts with a 4-byte length
+    /// whose high bytes are zero, so its base64 starts with "AAAA". Prose such as "ssh-rsa keys" does not match.
+    /// </summary>
+    private const string SshKeyBlobStart = " AAAA";
+
+    /// <summary>The SSH key type a string names: the whole value, or the type of a public key line.</summary>
+    public static string? SshKeyType(string value)
+    {
+        int space = value.IndexOf(' ');
+        if (space < 0) return SshKeyTypes.ContainsKey(value) ? value : null;
+        string first = value[..space];
+        return SshKeyTypes.ContainsKey(first) && value.AsSpan(space).StartsWith(SshKeyBlobStart, StringComparison.Ordinal) ? first : null;
+    }
+
+    /// <summary>A JSON string value that is an SSH key type or a public key line.</summary>
+    public static Regex JsonSshKeyTypeRegex { get; } = new(
+        "\"(?<type>" + string.Join("|", SshKeyTypes.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape)) + ")(?:" + SshKeyBlobStart + "[^\"]*)?\"",
+        RegexOptions.CultureInvariant);
+
+    // ---- CMS / PKCS#7 signing (PQC032), System.Security.Cryptography.Pkcs ----
+
+    public const string PkcsNamespace = "System.Security.Cryptography.Pkcs";
+
+    /// <summary>Types whose construction picks a signing key: CmsSigner. A signer built with an MLDsa, SlhDsa or CompositeMLDsa key is quantum-safe inventory.</summary>
+    public static readonly IReadOnlyDictionary<string, string> CmsCreations = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["CmsSigner"] = "sign",
+    };
+
+    /// <summary>Calls that verify CMS signatures, as Type.Method.</summary>
+    public static readonly IReadOnlyDictionary<string, string> CmsCalls = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["SignedCms.CheckSignature"] = "verify",
+        ["SignerInfo.CheckSignature"] = "verify",
+    };
+
     // ---- Static members: Microsoft.IdentityModel SecurityAlgorithms, NSec algorithms ----
 
     public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Parameter, string Function)> SecurityAlgorithmsMembers =
@@ -418,6 +532,8 @@ public static partial class Catalog
         if (parameter is null) return family.Title;
         if (family == Jose) return $"{parameter} (JOSE)";
         if (family == PrivateKeyMaterial) return $"{family.Title} ({parameter})";
+        if (family == Ssh) return $"{parameter} (SSH)";
+        if (family == Tls) return parameter;
         if (parameter.StartsWith(family.Title, StringComparison.Ordinal)) return parameter;
         if (family == CompositeMlDsa || family == EdDsa || family == X25519) return parameter;
         return parameter.All(char.IsDigit) ? $"{family.Title}-{parameter}" : $"{family.Title} {parameter}";
@@ -496,6 +612,7 @@ public static partial class Catalog
         ["ML-KEM-768"] = "CNSA 2.0 requires ML-KEM-1024",
         ["ML-DSA-44"] = "CNSA 2.0 requires ML-DSA-87",
         ["ML-DSA-65"] = "CNSA 2.0 requires ML-DSA-87",
+        ["TLS 1.2"] = "CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)",
     };
 
     /// <summary>ML-KEM / ML-DSA whose parameter set could not be read from code: Medium in the cnsa2 profile.</summary>
@@ -535,11 +652,14 @@ public static partial class Catalog
             ["ECDH-ES+A256KW"] = (Ecdh, null),
         };
 
-    /// <summary>The underlying algorithm and parameter of a finding (JOSE names resolved), for CNSA checks.</summary>
-    public static (AlgorithmFamily Family, string? Parameter) Underlying(AlgorithmFamily family, string? parameter) =>
-        family == Jose && parameter is not null && JoseUnderlying.TryGetValue(parameter, out var underlying)
-            ? underlying
-            : (family, parameter);
+    /// <summary>The underlying algorithm and parameter of a finding (JOSE and SSH names resolved), for CNSA checks.</summary>
+    public static (AlgorithmFamily Family, string? Parameter) Underlying(AlgorithmFamily family, string? parameter)
+    {
+        if (parameter is null) return (family, parameter);
+        if (family == Jose && JoseUnderlying.TryGetValue(parameter, out var jose)) return jose;
+        if (family == Ssh && SshKeyTypes.TryGetValue(parameter, out var ssh)) return ssh;
+        return (family, parameter);
+    }
 
     /// <summary>"What to do" advice in the cnsa2 profile, where it differs from the family's general advice.</summary>
     public static readonly IReadOnlyDictionary<AlgorithmFamily, string> Cnsa2Recommendations = new Dictionary<AlgorithmFamily, string>
@@ -555,6 +675,10 @@ public static partial class Catalog
         [MlKem] = "ML-KEM-1024 for all classification levels (CNSA 2.0).",
         [MlDsa] = "ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing.",
         [SlhDsa] = "Not in CNSA 2.0: ML-DSA-87, or LMS/XMSS for firmware and software signing.",
+        [Tls] = "TLS 1.3 with ML-KEM-1024 key exchange (CNSA 2.0); X25519MLKEM768 uses ML-KEM-768. Remove SSL 3.0, TLS 1.0 and TLS 1.1.",
+        [Ssh] = "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); " +
+                "until then ecdsa-sha2-nistp384 keys (CNSA 1.0).",
+        [Cms] = "ML-DSA-87 signers (CNSA 2.0); LMS or XMSS for firmware and software signing (NIST SP 800-208).",
     };
 
     /// <summary>Rows of the "CNSA 2.0 readiness" summary: category and what CNSA 2.0 requires there.</summary>

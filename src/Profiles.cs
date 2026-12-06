@@ -67,6 +67,7 @@ public static class Profiles
     {
         if (finding.Kind == AssetKind.PrivateKey) return null;
         if (finding.Kind == AssetKind.Certificate) return "Certificates";
+        if (finding.Kind == AssetKind.Protocol) return "Key establishment"; // TLS versions decide the key exchange
         var (family, _) = Catalog.Underlying(finding.Family, finding.Parameter);
         if (family.Primitive == "block-cipher") return "Symmetric";
         if (family.Primitive is "hash" or "mac") return "Hashing";
@@ -92,6 +93,9 @@ public static class Profiles
             string advice = profile == Profile.Cnsa2 && rule.Cnsa2Recommendation is { } cnsa2 ? cnsa2 : rule.Recommendation;
             return (rule.Title, advice);
         }
+        // A rule's own families name it; others only borrowed it (an ML-DSA CmsSigner reported under PQC032).
+        var own = families.Where(f => f.RuleId == ruleId).ToList();
+        if (own.Count > 0) families = own;
         return (string.Join("/", families.Select(f => f.Title)), Recommendation(families[0], profile));
     }
 }

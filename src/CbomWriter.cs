@@ -8,7 +8,7 @@ namespace PqcScan;
 /// component per algorithm and parameter set, with every place it occurs as evidence.
 /// Certificate files add a certificate component, its subject public key (related-crypto-material
 /// pointing at the algorithm) and its signature algorithm; private keys add a related-crypto-material
-/// component without a value.
+/// component without a value; TLS versions enabled in code add protocol components.
 /// </summary>
 public static class CbomWriter
 {
@@ -16,7 +16,7 @@ public static class CbomWriter
     {
         var components = new JsonArray();
 
-        var algorithms = result.Findings.Where(f => f.Kind != AssetKind.PrivateKey);
+        var algorithms = result.Findings.Where(f => f.Kind is AssetKind.Algorithm or AssetKind.Certificate);
         foreach (var asset in algorithms.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName))
         {
             var family = asset.Key.Family;
@@ -48,6 +48,7 @@ public static class CbomWriter
                 properties.Add(Property("pqcscan:rule", rule));
             }
             properties.Add(Property("pqcscan:quantumStatus", family.Status.ToString().ToLowerInvariant()));
+            if (family.Usage is { } usage) properties.Add(Property("pqcscan:usage", usage));
             properties.Add(Property("pqcscan:recommendation", Profiles.Recommendation(family, result.Profile)));
 
             components.Add(new JsonObject
@@ -59,6 +60,12 @@ public static class CbomWriter
                 ["evidence"] = Evidence(asset),
                 ["properties"] = properties,
             });
+        }
+
+        var protocols = result.Findings.Where(f => f.Kind == AssetKind.Protocol);
+        foreach (var protocol in protocols.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName, StringComparer.Ordinal))
+        {
+            components.Add(Protocol(protocol.ToList(), result.Profile));
         }
 
         var certificates = result.Findings.Where(f => f is { Kind: AssetKind.Certificate, Certificate: not null }).ToList();
@@ -111,6 +118,38 @@ public static class CbomWriter
         };
 
         return bom.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    // ---------------- protocols ----------------
+
+    /// <summary>A protocol version enabled in code, e.g. TLS 1.2: protocolProperties type and version.</summary>
+    private static JsonObject Protocol(IReadOnlyList<Finding> findings, Profile profile)
+    {
+        var first = findings[0];
+        var version = Catalog.TlsVersions.Values.FirstOrDefault(v => v.Name == first.Parameter);
+        var protocolProperties = new JsonObject { ["type"] = version?.ProtocolType ?? "unknown" };
+        if (version is not null) protocolProperties["version"] = version.Version;
+
+        var properties = new JsonArray();
+        foreach (string rule in findings.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
+        {
+            properties.Add(Property("pqcscan:rule", rule));
+        }
+        properties.Add(Property("pqcscan:recommendation", Profiles.Recommendation(first.Family, profile)));
+
+        return new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = $"crypto/protocol/{Slug(first.AssetName)}",
+            ["name"] = first.AssetName,
+            ["cryptoProperties"] = new JsonObject
+            {
+                ["assetType"] = "protocol",
+                ["protocolProperties"] = protocolProperties,
+            },
+            ["evidence"] = Evidence(findings),
+            ["properties"] = properties,
+        };
     }
 
     // ---------------- certificates and keys ----------------

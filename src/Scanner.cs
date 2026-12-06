@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace PqcScan;
 
 /// <summary>
-/// Scans C# sources with Roslyn and JSON config with a regex.
+/// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner.
 /// All C# files go into one compilation referencing the running .NET runtime, so calls into
 /// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
 /// BouncyCastle, NSec) are not referenced and are matched by name instead.
@@ -108,6 +108,13 @@ public sealed class Scanner(ScanOptions options)
                     yield return new Finding(family, alg, function, Catalog.SeverityFor(family, function),
                         Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]));
                 }
+
+                foreach (System.Text.RegularExpressions.Match m in Catalog.JsonSshKeyTypeRegex.Matches(lines[i]))
+                {
+                    string type = m.Groups["type"].Value;
+                    yield return new Finding(Catalog.Ssh, type, "sign", SshSeverity(type),
+                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]));
+                }
             }
         }
     }
@@ -184,6 +191,9 @@ public sealed class Scanner(ScanOptions options)
         return match?.EnumerateFiles("*.dll").Select(f => f.FullName) ?? [];
     }
 
+    /// <summary>PQC031 severity: that of the algorithm behind the key type, so ssh-dss is Critical like DSA.</summary>
+    private static Severity SshSeverity(string keyType) => Catalog.SeverityFor(Catalog.SshKeyTypes[keyType].Family, "sign");
+
     internal static string Trim(string line)
     {
         line = line.Trim();
@@ -214,6 +224,13 @@ public sealed class Scanner(ScanOptions options)
             {
                 Add(keyRing.Family, null, keyRing.Function, calledName,
                     $"IDataProtectionBuilder.{calledName.Identifier.ValueText}", keyRing.Rule.Id);
+            }
+
+            // PQC032: CMS signature verification (SignedCms.CheckSignature).
+            if (calledName is not null && CmsOwner(method, node) is { } cmsOwner
+                && Catalog.CmsCalls.TryGetValue($"{cmsOwner}.{calledName.Identifier.ValueText}", out string? cmsFunction))
+            {
+                Add(Catalog.Cms, null, cmsFunction, node, $"{cmsOwner}.{calledName.Identifier.ValueText}");
             }
 
             if (method is not null)
@@ -268,6 +285,10 @@ public sealed class Scanner(ScanOptions options)
                     Add(bcl.Family, bcl.Parameter ?? ParameterFrom(bcl.Family, node.ArgumentList),
                         Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
                 }
+                else if (IsInNamespace(type, Catalog.PkcsNamespace) && Catalog.CmsCreations.TryGetValue(type.Name, out string? cmsFunction))
+                {
+                    AddCmsSigner(node, type.Name, cmsFunction, Resolve(node) as IMethodSymbol);
+                }
                 return;
             }
 
@@ -282,6 +303,44 @@ public sealed class Scanner(ScanOptions options)
             {
                 Add(match.Family, ParameterFrom(match.Family, node.ArgumentList), match.Function, node, $"new {name}");
             }
+            else if (name is not null && Catalog.CmsCreations.TryGetValue(name, out string? cmsFunction))
+            {
+                AddCmsSigner(node, name, cmsFunction, null);
+            }
+        }
+
+        /// <summary>
+        /// PQC032: a CMS signer. High unless the resolved constructor takes a quantum-safe key
+        /// (.NET 10: MLDsa, SlhDsa, CompositeMLDsa), which makes it inventory.
+        /// </summary>
+        private void AddCmsSigner(BaseObjectCreationExpressionSyntax node, string typeName, string function, IMethodSymbol? constructor)
+        {
+            var safeKey = constructor?.Parameters
+                .Select(p => Match(p.Type))
+                .FirstOrDefault(m => m is { Family.Status: not QuantumStatus.Vulnerable });
+            if (safeKey is { } key)
+            {
+                Add(key.Family, key.Parameter ?? ParameterFrom(key.Family, node.ArgumentList), function, node,
+                    $"new {typeName}", Catalog.Cms.RuleId);
+            }
+            else
+            {
+                Add(Catalog.Cms, null, function, node, $"new {typeName}");
+            }
+        }
+
+        /// <summary>The System.Security.Cryptography.Pkcs type a call is made on; by the receiver's type name when the call does not resolve.</summary>
+        private string? CmsOwner(IMethodSymbol? method, InvocationExpressionSyntax node)
+        {
+            if (method is not null)
+            {
+                return IsInNamespace(method.ContainingType, Catalog.PkcsNamespace) ? method.ContainingType.Name : null;
+            }
+            // Roslyn keeps the name of a type it cannot resolve: SignedCms cms = ...; cms.CheckSignature(true).
+            return node.Expression is MemberAccessExpressionSyntax access
+                   && model.GetTypeInfo(access.Expression).Type is { TypeKind: TypeKind.Error } receiver
+                ? receiver.Name
+                : null;
         }
 
         public override void VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
@@ -321,6 +380,23 @@ public sealed class Scanner(ScanOptions options)
                 Add(Catalog.Aes, bits.ToString(), "keygen", node, $"{owner.Name}.KeySize");
             }
 
+            // PQC030: options.EnabledSslProtocols = SslProtocols.Tls12, handler.SslProtocols |= SslProtocols.Tls11, ...
+            bool orAssignment = node.IsKind(SyntaxKind.OrAssignmentExpression);
+            if ((node.IsKind(SyntaxKind.SimpleAssignmentExpression) || orAssignment)
+                && AssignedMemberName(node.Left) is { } member
+                && TlsSetting(node.Left, member) is { } setting)
+            {
+                var enabled = TlsProtocolNames(node.Right);
+                foreach (var (name, version) in Catalog.TlsVersions)
+                {
+                    if (!enabled.Contains(name)) continue;
+                    // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
+                    if (name == Catalog.TlsVersionWithoutPqc && (orAssignment || enabled.Contains(Catalog.TlsVersionWithPqc))) continue;
+                    Add(Catalog.Tls, version.Name, "other", node, setting, severity: version.Severity,
+                        kind: AssetKind.Protocol, notes: version.Note is { } note ? [note] : []);
+                }
+            }
+
             base.VisitAssignmentExpression(node);
         }
 
@@ -332,10 +408,77 @@ public sealed class Scanner(ScanOptions options)
                 Add(alg.Family, node.Token.ValueText, alg.Function, node, $"\"{node.Token.ValueText}\"");
             }
 
+            // PQC031: "ssh-rsa", or a public key line "ssh-ed25519 AAAA... user@host".
+            if (node.IsKind(SyntaxKind.StringLiteralExpression) && Catalog.SshKeyType(node.Token.ValueText) is { } sshType)
+            {
+                Add(Catalog.Ssh, sshType, "sign", node, $"\"{sshType}\"", severity: SshSeverity(sshType));
+            }
+
             base.VisitLiteralExpression(node);
         }
 
         // ---- helpers ----
+
+        /// <summary>
+        /// "Type.Property" if the assigned property sets TLS versions (Catalog.TlsProtocolSettings); by property
+        /// name alone when it does not resolve, e.g. Kestrel options without the ASP.NET Core shared framework.
+        /// </summary>
+        private string? TlsSetting(ExpressionSyntax left, string member)
+        {
+            if (Resolve(left) is { } symbol)
+            {
+                if (symbol is not IPropertySymbol property) return null;
+                for (var type = property.ContainingType; type is not null; type = type.BaseType)
+                {
+                    if (Catalog.TlsProtocolSettings.TryGetValue(type.ToDisplayString(), out string? name) && name == member)
+                        return $"{type.Name}.{member}";
+                }
+                return null;
+            }
+            return Catalog.TlsProtocolSettings.Values.Contains(member) ? member : null;
+        }
+
+        /// <summary>
+        /// SslProtocols members an expression enables: from its constant value when it resolves
+        /// (SslProtocols.Tls12 | SslProtocols.Tls13), else from the SslProtocols.X names in it.
+        /// </summary>
+        private HashSet<string> TlsProtocolNames(ExpressionSyntax expression)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            if (model.GetTypeInfo(expression).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } type
+                && type.ToDisplayString() == Catalog.SslProtocolsType
+                && model.GetConstantValue(expression) is { HasValue: true, Value: { } value })
+            {
+                long enabled = Convert.ToInt64(value);
+                var members = type.GetMembers().OfType<IFieldSymbol>()
+                    .Where(f => f.HasConstantValue)
+                    .Select(f => (f.Name, Value: Convert.ToInt64(f.ConstantValue)))
+                    .Where(m => m.Value != 0)
+                    .ToList();
+                // Single versions only: Default (Ssl3 | Tls) is covered by its parts.
+                foreach (var (name, bits) in members)
+                {
+                    bool combined = members.Any(o => o.Value != bits && (bits & o.Value) == o.Value);
+                    if (!combined && (enabled & bits) == bits) names.Add(name);
+                }
+                return names;
+            }
+
+            foreach (var access in expression.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+            {
+                string? owner = access.Expression switch
+                {
+                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                    MemberAccessExpressionSyntax qualified => qualified.Name.Identifier.ValueText,
+                    _ => null,
+                };
+                if (owner != "SslProtocols") continue;
+                string member = access.Name.Identifier.ValueText;
+                if (Catalog.TlsCombinedNames.TryGetValue(member, out var parts)) names.UnionWith(parts);
+                else names.Add(member);
+            }
+            return names;
+        }
 
         private ISymbol? Resolve(SyntaxNode node)
         {
@@ -468,16 +611,20 @@ public sealed class Scanner(ScanOptions options)
         }
 
         private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol,
-            string? ruleId = null, Severity? severity = null)
+            string? ruleId = null, Severity? severity = null, AssetKind kind = AssetKind.Algorithm, IReadOnlyList<string>? notes = null)
         {
             var position = node.GetLocation().GetLineSpan().StartLinePosition;
             var text = node.SyntaxTree.GetText();
             string snippet = Trim(text.Lines[position.Line].ToString());
 
-            var finding = new Finding(
+            findings.Add(new Finding(
                 family, parameter, function, severity ?? Catalog.SeverityFor(family, function),
-                file, position.Line + 1, position.Character + 1, symbol, snippet);
-            findings.Add(ruleId is null ? finding : finding with { RuleId = ruleId });
+                file, position.Line + 1, position.Character + 1, symbol, snippet)
+            {
+                RuleId = ruleId ?? family.RuleId,
+                Kind = kind,
+                Notes = notes ?? [],
+            });
         }
     }
 }

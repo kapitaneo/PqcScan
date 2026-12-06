@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PqcScan</RootNamespace>
+
+    <!-- Ship as a .NET global tool: dotnet tool install -g PqcScan -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>pqcscan</ToolCommandName>
+    <PackageId>PqcScan</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Finds quantum-vulnerable cryptography (RSA, ECDSA, ECDH, DSA, EdDSA, JOSE algs) in .NET code and writes a CycloneDX 1.6 CBOM.</Description>
+    <PackageTags>post-quantum;pqc;cryptography;cbom;cyclonedx;security;roslyn</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

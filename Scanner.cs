@@ -1,0 +1,378 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace PqcScan;
+
+/// <summary>
+/// Scans C# sources with Roslyn and JSON config with a regex.
+/// All C# files go into one compilation referencing the running .NET runtime, so calls into
+/// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
+/// BouncyCastle, NSec) are not referenced and are matched by name instead.
+/// </summary>
+public sealed class Scanner(ScanOptions options)
+{
+    private static readonly string[] DefaultExcludedDirs = ["bin", "obj", ".git", ".vs", ".idea", "node_modules", "packages", "TestResults"];
+    private static readonly string[] ExcludedJsonFiles = ["package-lock.json", "packages.lock.json"];
+
+    // The SDK adds these as implicit global usings; without them many symbols in SDK-style projects would not resolve.
+    private const string ImplicitUsings = """
+        global using System;
+        global using System.Collections.Generic;
+        global using System.IO;
+        global using System.Linq;
+        global using System.Net.Http;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        """;
+
+    public ScanResult Scan()
+    {
+        string root = Path.GetFullPath(options.Path);
+        var files = EnumerateFiles(root).ToList();
+        var csFiles = files.Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)).ToList();
+        var jsonFiles = files.Where(IsScannableJson).ToList();
+
+        var findings = new List<Finding>();
+        findings.AddRange(ScanCSharp(root, csFiles));
+        findings.AddRange(ScanJson(root, jsonFiles));
+
+        var ordered = findings
+            .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol))
+            .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
+            .ToList();
+
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered);
+    }
+
+    // ---------------- files ----------------
+
+    private IEnumerable<string> EnumerateFiles(string root)
+    {
+        if (File.Exists(root))
+        {
+            yield return root;
+            yield break;
+        }
+
+        if (!Directory.Exists(root))
+            throw new DirectoryNotFoundException($"Path not found: {root}");
+
+        var excluded = DefaultExcludedDirs.Concat(options.Exclude).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var enumeration = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+
+        foreach (string file in Directory.EnumerateFiles(root, "*", enumeration))
+        {
+            string relative = Path.GetRelativePath(root, file);
+            var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (segments[..^1].Any(excluded.Contains)) continue;
+            yield return file;
+        }
+    }
+
+    private static bool IsScannableJson(string file)
+    {
+        string name = Path.GetFileName(file);
+        return name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+               && !name.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase)
+               && !name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase)
+               && !ExcludedJsonFiles.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string Relative(string root, string file)
+    {
+        string baseDir = File.Exists(root) ? Path.GetDirectoryName(root)! : root;
+        return Path.GetRelativePath(baseDir, file).Replace('\\', '/');
+    }
+
+    // ---------------- JSON ----------------
+
+    private static IEnumerable<Finding> ScanJson(string root, IEnumerable<string> files)
+    {
+        foreach (string file in files)
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(file); }
+            catch (IOException) { continue; }
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                foreach (System.Text.RegularExpressions.Match m in Catalog.JsonAlgRegex().Matches(lines[i]))
+                {
+                    string alg = m.Groups["alg"].Value;
+                    var (family, function) = Catalog.JoseAlgs[alg];
+                    yield return new Finding(family, alg, function, Catalog.SeverityFor(family, function),
+                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]));
+                }
+            }
+        }
+    }
+
+    // ---------------- C# ----------------
+
+    private static IEnumerable<Finding> ScanCSharp(string root, IReadOnlyList<string> files)
+    {
+        if (files.Count == 0) return [];
+
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var trees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText(ImplicitUsings, parseOptions, path: "<implicit-usings>") };
+        foreach (string file in files)
+        {
+            string text;
+            try { text = File.ReadAllText(file); }
+            catch (IOException) { continue; }
+            trees.Add(CSharpSyntaxTree.ParseText(text, parseOptions, path: file));
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "PqcScanTarget",
+            trees,
+            RuntimeReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+
+        var findings = new List<Finding>();
+        foreach (var tree in trees.Skip(1))
+        {
+            var model = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var visitor = new CryptoVisitor(model, Relative(root, tree.FilePath), findings);
+            visitor.Visit(tree.GetRoot());
+        }
+        return findings;
+    }
+
+    /// <summary>Every assembly of the runtime this tool runs on (.NET 10: includes MLKem, MLDsa, SlhDsa).</summary>
+    private static IEnumerable<MetadataReference> RuntimeReferences()
+    {
+        string tpa = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "";
+        return tpa.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(p => MetadataReference.CreateFromFile(p));
+    }
+
+    internal static string Trim(string line)
+    {
+        line = line.Trim();
+        return line.Length <= 100 ? line : line[..97] + "...";
+    }
+
+    // ---------------- the syntax walker ----------------
+
+    private sealed class CryptoVisitor(SemanticModel model, string file, List<Finding> findings) : CSharpSyntaxWalker
+    {
+        private static readonly HashSet<string> IgnoredMethods = ["Dispose", "Clear", "GetType", "ToString", "Equals", "GetHashCode"];
+
+        public override void VisitInvocationExpression(InvocationExpressionSyntax node)
+        {
+            var method = Resolve(node) as IMethodSymbol;
+            if (method is not null)
+            {
+                var family = FamilyOf(method.ContainingType) ?? FamilyOf(method.ReturnType);
+                if (family is not null && !IgnoredMethods.Contains(method.Name))
+                {
+                    string function = FamilyOf(method.ContainingType) is not null
+                        ? Catalog.FunctionFromMethod(method.Name)
+                        : "other"; // e.g. X509Certificate2.GetRSAPrivateKey(): obtains a key
+                    // Key size / parameter set: from the arguments (RSA.Create(2048)), else from where the
+                    // receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)).
+                    string? parameter = ParameterFrom(model, family, node.ArgumentList, 0)
+                        ?? (node.Expression is MemberAccessExpressionSyntax receiverAccess
+                            ? ParameterFromVariable(model, family, receiverAccess.Expression, 0)
+                            : null);
+                    Add(family, parameter, function, node, $"{method.ContainingType.Name}.{method.Name}");
+                }
+            }
+            else if (node.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } access
+                     && Catalog.BclTypes.TryGetValue(receiver.Identifier.ValueText, out var family))
+            {
+                // Unresolved static call on a known crypto type, e.g. a file missing its using directive.
+                string function = Catalog.FunctionFromMethod(access.Name.Identifier.ValueText);
+                Add(family, ParameterFrom(family, node.ArgumentList), function, node, access.ToString());
+            }
+
+            base.VisitInvocationExpression(node);
+        }
+
+        public override void VisitObjectCreationExpression(ObjectCreationExpressionSyntax node)
+        {
+            HandleCreation(node, node.Type);
+            base.VisitObjectCreationExpression(node);
+        }
+
+        public override void VisitImplicitObjectCreationExpression(ImplicitObjectCreationExpressionSyntax node)
+        {
+            HandleCreation(node, null);
+            base.VisitImplicitObjectCreationExpression(node);
+        }
+
+        private void HandleCreation(BaseObjectCreationExpressionSyntax node, TypeSyntax? typeSyntax)
+        {
+            var type = model.GetTypeInfo(node).Type;
+            if (type is not null && type.TypeKind != TypeKind.Error)
+            {
+                var family = FamilyOf(type);
+                if (family is not null)
+                {
+                    Add(family, ParameterFrom(family, node.ArgumentList), Catalog.FunctionFromType(type.Name), node, $"new {type.Name}");
+                }
+                return;
+            }
+
+            // Not resolved: probably a third-party type (IdentityModel, BouncyCastle) we don't reference.
+            string? name = typeSyntax switch
+            {
+                QualifiedNameSyntax q => q.Right.Identifier.ValueText,
+                SimpleNameSyntax s => s.Identifier.ValueText,
+                _ => null,
+            };
+            if (name is not null && Catalog.ThirdPartyTypes.TryGetValue(name, out var match))
+            {
+                Add(match.Family, ParameterFrom(match.Family, node.ArgumentList), match.Function, node, $"new {name}");
+            }
+        }
+
+        public override void VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+        {
+            if (node.Expression is IdentifierNameSyntax left && node.Parent is not InvocationExpressionSyntax)
+            {
+                string owner = left.Identifier.ValueText;
+                string member = node.Name.Identifier.ValueText;
+
+                if (owner == "SecurityAlgorithms" && IsUnresolvedOrFrom(node, "Microsoft.IdentityModel")
+                    && Catalog.SecurityAlgorithmsMembers.TryGetValue(member, out var alg))
+                {
+                    Add(alg.Family, alg.Parameter, alg.Function, node, node.ToString());
+                }
+                else if (Catalog.NSecMembers.TryGetValue($"{owner}.{member}", out var nsec) && IsUnresolvedOrFrom(node, "NSec"))
+                {
+                    Add(nsec.Family, nsec.Parameter, nsec.Function, node, node.ToString());
+                }
+            }
+
+            base.VisitMemberAccessExpression(node);
+        }
+
+        public override void VisitLiteralExpression(LiteralExpressionSyntax node)
+        {
+            if (node.IsKind(SyntaxKind.StringLiteralExpression)
+                && Catalog.JoseAlgs.TryGetValue(node.Token.ValueText, out var alg))
+            {
+                Add(alg.Family, node.Token.ValueText, alg.Function, node, $"\"{node.Token.ValueText}\"");
+            }
+
+            base.VisitLiteralExpression(node);
+        }
+
+        // ---- helpers ----
+
+        private ISymbol? Resolve(SyntaxNode node)
+        {
+            var info = model.GetSymbolInfo(node);
+            return info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+        }
+
+        private bool IsUnresolvedOrFrom(ExpressionSyntax node, string namespacePrefix)
+        {
+            var symbol = Resolve(node);
+            if (symbol is null) return true;
+            string ns = symbol.ContainingNamespace?.ToDisplayString() ?? "";
+            return ns.StartsWith(namespacePrefix, StringComparison.Ordinal);
+        }
+
+        /// <summary>Family of a System.Security.Cryptography type or any of its base types.</summary>
+        private static AlgorithmFamily? FamilyOf(ITypeSymbol? type)
+        {
+            if (type is INamedTypeSymbol { IsGenericType: true } generic && generic.TypeArguments.Length == 1
+                && generic.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T)
+            {
+                type = generic.TypeArguments[0];
+            }
+
+            for (var t = type; t is not null; t = t.BaseType)
+            {
+                if (t.ContainingNamespace?.ToDisplayString() == "System.Security.Cryptography"
+                    && Catalog.BclTypes.TryGetValue(t.Name, out var family))
+                {
+                    return family;
+                }
+            }
+            return null;
+        }
+
+        private string? ParameterFrom(AlgorithmFamily family, ArgumentListSyntax? arguments) =>
+            ParameterFrom(model, family, arguments, 0);
+
+        /// <summary>
+        /// Key size from an int constant (RSA.Create(2048)), a parameter set from an identifier
+        /// (MLDsaAlgorithm.MLDsa65), or either of those where an argument variable was created
+        /// (new RsaSecurityKey(_rsa) where _rsa = RSA.Create(2048)).
+        /// </summary>
+        private static string? ParameterFrom(SemanticModel semantic, AlgorithmFamily family, ArgumentListSyntax? arguments, int depth)
+        {
+            if (arguments is null) return null;
+            foreach (var argument in arguments.Arguments)
+            {
+                if (family == Catalog.Rsa || family == Catalog.Dsa)
+                {
+                    var constant = semantic.GetConstantValue(argument.Expression);
+                    if (constant is { HasValue: true, Value: int bits } && bits >= 512) return bits.ToString();
+                }
+
+                foreach (var name in argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                {
+                    string? parameter = Catalog.ParameterFromName(name.Identifier.ValueText);
+                    if (parameter is not null) return parameter;
+                }
+
+                string? fromVariable = ParameterFromVariable(semantic, family, argument.Expression, depth);
+                if (fromVariable is not null) return fromVariable;
+            }
+            return null;
+        }
+
+        /// <summary>Follows a local, field or property back to its initializer and reads the parameter there.</summary>
+        private static string? ParameterFromVariable(SemanticModel semantic, AlgorithmFamily family, ExpressionSyntax expression, int depth)
+        {
+            if (depth > 2) return null;
+            var symbol = semantic.GetSymbolInfo(expression).Symbol;
+            if (symbol is not (ILocalSymbol or IFieldSymbol or IPropertySymbol)) return null;
+
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                ExpressionSyntax? initializer = reference.GetSyntax() switch
+                {
+                    VariableDeclaratorSyntax v => v.Initializer?.Value,
+                    PropertyDeclarationSyntax p => p.Initializer?.Value ?? p.ExpressionBody?.Expression,
+                    _ => null,
+                };
+                if (initializer is null) continue;
+
+                var declaringModel = initializer.SyntaxTree == semantic.SyntaxTree
+                    ? semantic
+                    : semantic.Compilation.GetSemanticModel(initializer.SyntaxTree, ignoreAccessibility: true);
+
+                var arguments = initializer switch
+                {
+                    InvocationExpressionSyntax invocation => invocation.ArgumentList,
+                    BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
+                    _ => null,
+                };
+                string? parameter = ParameterFrom(declaringModel, family, arguments, depth + 1);
+                if (parameter is not null) return parameter;
+            }
+            return null;
+        }
+
+        private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol)
+        {
+            var position = node.GetLocation().GetLineSpan().StartLinePosition;
+            var text = node.SyntaxTree.GetText();
+            string snippet = Trim(text.Lines[position.Line].ToString());
+
+            findings.Add(new Finding(
+                family, parameter, function, Catalog.SeverityFor(family, function),
+                file, position.Line + 1, position.Character + 1, symbol, snippet));
+        }
+    }
+}
+
+public sealed record ScanOptions(string Path, IReadOnlyList<string> Exclude);

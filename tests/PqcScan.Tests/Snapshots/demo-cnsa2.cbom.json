@@ -480,6 +480,20 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "DataProtection.cs",
+            "line": 14,
+            "offset": 14,
+            "symbol": "IDataProtectionBuilder.ProtectKeysWithCertificate",
+            "additionalContext": "PQC020 critical encrypt"
+          },
+          {
+            "location": "DataProtection.cs",
+            "line": 17,
+            "offset": 38,
+            "symbol": "IDataProtectionBuilder.ProtectKeysWithAzureKeyVault",
+            "additionalContext": "PQC020 critical encrypt"
+          },
+          {
             "location": "KeyExchange.cs",
             "line": 14,
             "offset": 9,
@@ -499,6 +513,10 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC020"
         },
         {
           "name": "pqcscan:quantumStatus",

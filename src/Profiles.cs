@@ -73,9 +73,20 @@ public static class Profiles
         return "Signatures";
     }
 
-    /// <summary>"What to do" advice for a rule's families under a profile.</summary>
+    /// <summary>"What to do" advice for a family under a profile.</summary>
     public static string Recommendation(AlgorithmFamily family, Profile profile) =>
         profile == Profile.Cnsa2 && Catalog.Cnsa2Recommendations.TryGetValue(family, out string? advice)
             ? advice
             : family.Recommendation;
+
+    /// <summary>Title and advice for one rule's findings: from Catalog.Rules, else from the families it covers.</summary>
+    public static (string Title, string Advice) Describe(string ruleId, IReadOnlyList<AlgorithmFamily> families, Profile profile)
+    {
+        if (Catalog.Rules.TryGetValue(ruleId, out var rule))
+        {
+            string advice = profile == Profile.Cnsa2 && rule.Cnsa2Recommendation is { } cnsa2 ? cnsa2 : rule.Recommendation;
+            return (rule.Title, advice);
+        }
+        return (string.Join("/", families.Select(f => f.Title)), Recommendation(families[0], profile));
+    }
 }

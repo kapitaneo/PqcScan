@@ -141,13 +141,44 @@ public sealed class Scanner(ScanOptions options)
         return findings;
     }
 
-    /// <summary>Every assembly of the runtime this tool runs on (.NET 10: includes MLKem, MLDsa, SlhDsa).</summary>
-    private static IEnumerable<MetadataReference> RuntimeReferences()
+    /// <summary>
+    /// Every assembly of the runtime this tool runs on (.NET 10: includes MLKem, MLDsa, SlhDsa), plus the
+    /// ASP.NET Core shared framework when it is installed next to it: Data Protection, Kestrel and
+    /// System.Security.Cryptography.Pkcs (SignedCms) ship only there. Without it those APIs fall back
+    /// to name matching, with the same findings.
+    /// </summary>
+    private static IEnumerable<MetadataReference> RuntimeReferences() =>
+        ReferencePaths.Value.Select(p => MetadataReference.CreateFromFile(p));
+
+    internal static readonly Lazy<IReadOnlyList<string>> ReferencePaths = new(() =>
     {
         string tpa = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "";
-        return tpa.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        var paths = tpa.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Where(p => p.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            .Select(p => MetadataReference.CreateFromFile(p));
+            .Distinct(StringComparer.OrdinalIgnoreCase) // a test host can list System.Private.CoreLib twice
+            .ToList();
+        var names = paths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        paths.AddRange(AspNetCoreAssemblies().Where(p => names.Add(Path.GetFileName(p))));
+        return paths;
+    });
+
+    /// <summary>shared/Microsoft.AspNetCore.App/&lt;version&gt; next to shared/Microsoft.NETCore.App/&lt;version&gt;.</summary>
+    private static IEnumerable<string> AspNetCoreAssemblies()
+    {
+        string? runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location);
+        if (runtimeDir is null) return [];
+        var runtime = new DirectoryInfo(runtimeDir);
+        var aspNetCore = new DirectoryInfo(Path.Combine(runtime.Parent?.Parent?.FullName ?? "", "Microsoft.AspNetCore.App"));
+        if (!aspNetCore.Exists || !Version.TryParse(runtime.Name.Split('-')[0], out var runtimeVersion)) return [];
+
+        // The same version as the runtime, else the newest one with the same major version.
+        var match = aspNetCore.GetDirectories()
+            .Select(d => (Dir: d, Version: Version.TryParse(d.Name.Split('-')[0], out var v) ? v : null))
+            .Where(x => x.Version?.Major == runtimeVersion.Major)
+            .OrderByDescending(x => x.Dir.Name == runtime.Name).ThenByDescending(x => x.Version)
+            .Select(x => x.Dir)
+            .FirstOrDefault();
+        return match?.EnumerateFiles("*.dll").Select(f => f.FullName) ?? [];
     }
 
     internal static string Trim(string line)
@@ -165,6 +196,23 @@ public sealed class Scanner(ScanOptions options)
         public override void VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             var method = Resolve(node) as IMethodSymbol;
+
+            // PQC020: Data Protection key ring encrypted with RSA. Semantic when the call resolves,
+            // by method name when it does not (Azure package or ASP.NET Core not referenced).
+            var calledName = node.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Name,
+                SimpleNameSyntax simple => simple,
+                _ => null,
+            };
+            if (calledName is not null
+                && Catalog.KeyRingProtection.TryGetValue(calledName.Identifier.ValueText, out var keyRing)
+                && (method is null || IsInNamespace(method, Catalog.DataProtectionNamespace)))
+            {
+                Add(keyRing.Family, null, keyRing.Function, calledName,
+                    $"IDataProtectionBuilder.{calledName.Identifier.ValueText}", keyRing.Rule.Id);
+            }
+
             if (method is not null)
             {
                 var owner = Match(method.ContainingType);
@@ -295,10 +343,11 @@ public sealed class Scanner(ScanOptions options)
         private bool IsUnresolvedOrFrom(ExpressionSyntax node, string namespacePrefix)
         {
             var symbol = Resolve(node);
-            if (symbol is null) return true;
-            string ns = symbol.ContainingNamespace?.ToDisplayString() ?? "";
-            return ns.StartsWith(namespacePrefix, StringComparison.Ordinal);
+            return symbol is null || IsInNamespace(symbol, namespacePrefix);
         }
+
+        private static bool IsInNamespace(ISymbol symbol, string namespacePrefix) =>
+            (symbol.ContainingNamespace?.ToDisplayString() ?? "").StartsWith(namespacePrefix, StringComparison.Ordinal);
 
         /// <summary>
         /// Family of a System.Security.Cryptography type or any of its base types, with the parameter
@@ -415,15 +464,17 @@ public sealed class Scanner(ScanOptions options)
             return null;
         }
 
-        private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol)
+        private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol,
+            string? ruleId = null, Severity? severity = null)
         {
             var position = node.GetLocation().GetLineSpan().StartLinePosition;
             var text = node.SyntaxTree.GetText();
             string snippet = Trim(text.Lines[position.Line].ToString());
 
-            findings.Add(new Finding(
-                family, parameter, function, Catalog.SeverityFor(family, function),
-                file, position.Line + 1, position.Character + 1, symbol, snippet));
+            var finding = new Finding(
+                family, parameter, function, severity ?? Catalog.SeverityFor(family, function),
+                file, position.Line + 1, position.Character + 1, symbol, snippet);
+            findings.Add(ruleId is null ? finding : finding with { RuleId = ruleId });
         }
     }
 }

@@ -103,9 +103,8 @@ public static class ConsoleReport
             output.WriteLine(Bold("What to do"));
             foreach (var rule in actionable.GroupBy(f => f.RuleId).OrderBy(g => g.Key))
             {
-                var families = rule.Select(f => f.Family).Distinct().ToList();
-                string names = string.Join("/", families.Select(f => f.Title));
-                output.WriteLine($"  {rule.Key}  {names.PadRight(14)} → {Profiles.Recommendation(families[0], result.Profile)}");
+                var (title, advice) = Profiles.Describe(rule.Key, rule.Select(f => f.Family).Distinct().ToList(), result.Profile);
+                output.WriteLine($"  {rule.Key}  {title.PadRight(14)} → {advice}");
             }
             output.WriteLine();
         }

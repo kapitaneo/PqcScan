@@ -29,6 +29,12 @@ public sealed record AlgorithmFamily(
     string? Oid = null,
     Profile? OnlyIn = null); // reported only in this profile, e.g. AES-128 only matters for CNSA 2.0
 
+/// <summary>
+/// A rule that reports a use of an algorithm rather than the algorithm itself, e.g. PQC020: RSA protecting
+/// the ASP.NET Core Data Protection key ring. Rules tied to one algorithm family take their text from the family.
+/// </summary>
+public sealed record Rule(string Id, string Title, string Recommendation, string? Cnsa2Recommendation = null);
+
 /// <summary>One place in the code where a cryptographic algorithm is used.</summary>
 public sealed record Finding(
     AlgorithmFamily Family,

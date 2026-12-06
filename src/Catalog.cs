@@ -141,6 +141,34 @@ public static partial class Catalog
             ["X25519KeyPairGenerator"] = (X25519, "keygen"),
         };
 
+    // ---- Rules that report a use of an algorithm rather than the algorithm itself ----
+
+    public static readonly Rule DataProtectionKeys = new("PQC020", "Data Protection",
+        "The key ring is encrypted with an RSA key (certificate: PKCS#1 v1.5; Azure Key Vault: RSA-OAEP), so a stolen copy " +
+        "can be decrypted later. Lock down the key store; plan an IXmlEncryptor with AES-256 key wrap (HSM/KMS) or ML-KEM.",
+        Cnsa2Recommendation:
+        "The key ring is encrypted with an RSA key, and the Azure Key Vault encryptor's content key is AES-128. " +
+        "CNSA 2.0: ML-KEM-1024 or AES-256 key wrap in a custom IXmlEncryptor; lock down the key store now.");
+
+    public static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>(StringComparer.Ordinal)
+    {
+        [DataProtectionKeys.Id] = DataProtectionKeys,
+    };
+
+    // ---- ASP.NET Core Data Protection: key ring encryption at rest (PQC020) ----
+    // Both extension classes live in this namespace: DataProtectionBuilderExtensions (ASP.NET Core shared framework)
+    // and AzureDataProtectionKeyVaultKeyBuilderExtensions (package Azure.Extensions.AspNetCore.DataProtection.Keys).
+
+    public const string DataProtectionNamespace = "Microsoft.AspNetCore.DataProtection";
+
+    /// <summary>Methods that make the key ring RSA-encrypted; matched by name when they do not resolve.</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Function, Rule Rule)> KeyRingProtection =
+        new Dictionary<string, (AlgorithmFamily, string, Rule)>(StringComparer.Ordinal)
+        {
+            ["ProtectKeysWithCertificate"] = (Rsa, "encrypt", DataProtectionKeys),    // EncryptedXml: RSA certificates only
+            ["ProtectKeysWithAzureKeyVault"] = (Rsa, "encrypt", DataProtectionKeys),  // fixed KeyWrapAlgorithm.RsaOaep
+        };
+
     // ---- Static members: Microsoft.IdentityModel SecurityAlgorithms, NSec algorithms ----
 
     public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Parameter, string Function)> SecurityAlgorithmsMembers =

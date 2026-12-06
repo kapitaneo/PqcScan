@@ -48,6 +48,7 @@ pqcscan path/to/your/solution --cbom cbom.json
 | --- | --- |
 | `[path]` | Folder or file to scan. Default: current folder |
 | `--cbom <file>` | Also write a CycloneDX 1.6 CBOM (JSON) |
+| `--sarif <file>` | Also write SARIF 2.1.0 for GitHub code scanning (Critical, High and Medium findings) |
 | `--fail-on none\|high\|critical` | Exit code 1 if findings reach this level (for CI). Default: `none` |
 | `--exclude <dir>` | Skip folders with this name, repeatable. `bin`, `obj`, `.git`, `node_modules` are always skipped |
 | `--no-color` | Plain output (also when `NO_COLOR` is set or output is redirected) |
@@ -85,6 +86,17 @@ Key sizes, curves and parameter sets are read from code where possible: `RSA.Cre
 
 Any tool that reads CycloneDX 1.6 can load it.
 
+## SARIF (GitHub code scanning)
+
+`--sarif pqcscan.sarif` writes SARIF 2.1.0 with one rule per PqcScan rule (the recommendation is the
+rule's help text) and one result per finding: Critical → `error`, High → `warning`, Medium → `note`.
+Quantum-safe inventory stays in the console report and the CBOM.
+
+Paths are relative to the git repository root, which is how GitHub resolves them; outside a
+repository they are relative to the scanned folder (`%SRCROOT%`). `upload-sarif` adds the
+fingerprints GitHub uses to track alerts between runs. To upload both profiles, run the scan twice
+and give each upload its own `category`.
+
 ## In CI (GitHub Actions)
 
 ```yaml
@@ -94,9 +106,13 @@ on: [push, pull_request]
 jobs:
   scan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload-sarif creates code scanning alerts
+      actions: read            # needed by upload-sarif in private repositories
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Install PqcScan
@@ -105,13 +121,22 @@ jobs:
           dotnet pack /tmp/pqcscan/src -c Release -o /tmp/nupkg
           dotnet tool install -g PqcScan --add-source /tmp/nupkg
       - name: Scan
-        run: pqcscan . --cbom cbom.json --fail-on critical
-      - uses: actions/upload-artifact@v4
-        if: always()
+        run: pqcscan . --cbom cbom.json --sarif pqcscan.sarif --fail-on critical
+      # Upload even when --fail-on failed the scan step, as long as the files were written.
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('pqcscan.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: pqcscan.sarif
+          category: pqcscan
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('cbom.json') != '' }}
         with:
           name: cbom
           path: cbom.json
 ```
+
+Alerts appear under **Security → Code scanning**.
 
 ## How it works
 
@@ -131,7 +156,6 @@ jobs:
 
 ## Roadmap
 
-- SARIF output for GitHub code scanning
 - Roslyn analyzer package: the same rules as warnings in the IDE
 - `.csproj` / solution loading for exact project references
 - Certificate and key file scanning (PEM, PFX)

@@ -76,6 +76,29 @@ internal static partial class TestSupport
         return Timestamp().Replace(json, "\"timestamp\": \"<timestamp>\"");
     }
 
+    /// <summary>Every string value and property name in a JSON document, decoded: escapes such as + for "+" are resolved.</summary>
+    public static string JsonText(string json)
+    {
+        var parts = new List<string>();
+        void Walk(System.Text.Json.Nodes.JsonNode? node)
+        {
+            switch (node)
+            {
+                case System.Text.Json.Nodes.JsonObject o:
+                    foreach (var (key, value) in o) { parts.Add(key); Walk(value); }
+                    break;
+                case System.Text.Json.Nodes.JsonArray a:
+                    foreach (var item in a) Walk(item);
+                    break;
+                case System.Text.Json.Nodes.JsonValue v when v.TryGetValue(out string? text):
+                    parts.Add(text);
+                    break;
+            }
+        }
+        Walk(System.Text.Json.Nodes.JsonNode.Parse(json));
+        return string.Join("\n", parts);
+    }
+
     [GeneratedRegex("\"serialNumber\": \"urn:uuid:[0-9a-f-]+\"")] private static partial Regex SerialNumber();
     [GeneratedRegex("\"timestamp\": \"[^\"]+\"")] private static partial Regex Timestamp();
 

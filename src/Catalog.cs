@@ -183,6 +183,50 @@ public static partial class Catalog
         [Certificates.Id] = Certificates,
     };
 
+    // ---- Rule descriptions for SARIF (shortDescription, fullDescription, precision) ----
+    // Precision "medium" where findings come from matching names in strings, which can be unrelated text.
+
+    public static readonly IReadOnlyDictionary<string, (string Short, string Full, string Precision)> RuleDescriptions =
+        new Dictionary<string, (string, string, string)>(StringComparer.Ordinal)
+        {
+            ["PQC001"] = ("Quantum-vulnerable RSA",
+                "RSA key generation, signatures or encryption. A quantum computer can break RSA; NIST IR 8547 deprecates it after 2030 and disallows it after 2035.", "high"),
+            ["PQC002"] = ("Quantum-vulnerable ECDSA",
+                "ECDSA signatures. A quantum computer can break ECDSA; NIST IR 8547 deprecates it after 2030 and disallows it after 2035.", "high"),
+            ["PQC003"] = ("Quantum-vulnerable key agreement",
+                "ECDH, finite-field Diffie-Hellman or X25519/X448 key agreement. Traffic recorded today can be decrypted once a quantum computer exists (harvest now, decrypt later).", "high"),
+            ["PQC004"] = ("Quantum-vulnerable DSA",
+                "DSA keys or signatures. DSA is quantum-vulnerable, and FIPS 186-5 no longer approves it for signing.", "high"),
+            ["PQC005"] = ("Quantum-vulnerable EdDSA",
+                "Ed25519 or Ed448 signatures, which a quantum computer can forge.", "high"),
+            ["PQC010"] = ("Quantum-vulnerable JOSE algorithm",
+                "A JOSE/JWT algorithm based on RSA or elliptic curves, in code or JSON configuration.", "medium"),
+            ["PQC020"] = ("Data Protection key ring encrypted with RSA",
+                "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls.", "high"),
+            ["PQC030"] = ("TLS version without hybrid key exchange",
+                "TLS versions pinned in code: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
+            ["PQC031"] = ("Quantum-vulnerable SSH key type",
+                "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
+            ["PQC032"] = ("CMS/PKCS#7 signing",
+                "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable.", "high"),
+            ["PQC040"] = ("Certificate with a quantum-vulnerable key",
+                "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA.", "high"),
+            ["PQC041"] = ("Private key in the repository",
+                "Private key material committed to the repository: a PEM private key block or a PKCS#12 file.", "high"),
+            ["PQC050"] = ("AES key below 256 bits",
+                "An explicit AES key size below 256 bits. Not quantum-vulnerable, but CNSA 2.0 requires AES-256.", "high"),
+            ["PQC051"] = ("SHA-1 or SHA-256",
+                "SHA-1 or SHA-256 hashing or HMAC. Not quantum-vulnerable, but CNSA 2.0 requires SHA-384 or SHA-512.", "high"),
+            ["PQC100"] = ("ML-KEM parameter set",
+                "ML-KEM (FIPS 203) key encapsulation: quantum-safe, reported when the parameter set is outside the profile or unknown.", "high"),
+            ["PQC101"] = ("ML-DSA parameter set",
+                "ML-DSA (FIPS 204) signatures: quantum-safe, reported when the parameter set is outside the profile or unknown.", "high"),
+            ["PQC102"] = ("SLH-DSA",
+                "SLH-DSA (FIPS 205) signatures: quantum-safe, but not part of CNSA 2.0.", "high"),
+            ["PQC103"] = ("Composite ML-DSA",
+                "Composite ML-DSA hybrid signatures, reported when outside the profile.", "high"),
+        };
+
     // ---- Certificate and key files (PQC040, PQC041) ----
 
     /// <summary>Files read as X.509 certificates (PEM or DER) and searched for PEM private key blocks.</summary>

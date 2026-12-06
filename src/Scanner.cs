@@ -106,14 +106,22 @@ public sealed class Scanner(ScanOptions options)
                     string alg = m.Groups["alg"].Value;
                     var (family, function) = Catalog.JoseAlgs[alg];
                     yield return new Finding(family, alg, function, Catalog.SeverityFor(family, function),
-                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]));
+                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]))
+                    {
+                        EndLine = i + 1,
+                        EndColumn = m.Index + m.Length + 1,
+                    };
                 }
 
                 foreach (System.Text.RegularExpressions.Match m in Catalog.JsonSshKeyTypeRegex.Matches(lines[i]))
                 {
                     string type = m.Groups["type"].Value;
                     yield return new Finding(Catalog.Ssh, type, "sign", SshSeverity(type),
-                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]));
+                        Relative(root, file), i + 1, m.Index + 1, "JSON value", Trim(lines[i]))
+                    {
+                        EndLine = i + 1,
+                        EndColumn = m.Index + m.Length + 1,
+                    };
                 }
             }
         }
@@ -613,7 +621,8 @@ public sealed class Scanner(ScanOptions options)
         private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol,
             string? ruleId = null, Severity? severity = null, AssetKind kind = AssetKind.Algorithm, IReadOnlyList<string>? notes = null)
         {
-            var position = node.GetLocation().GetLineSpan().StartLinePosition;
+            var span = node.GetLocation().GetLineSpan();
+            var position = span.StartLinePosition;
             var text = node.SyntaxTree.GetText();
             string snippet = Trim(text.Lines[position.Line].ToString());
 
@@ -624,6 +633,8 @@ public sealed class Scanner(ScanOptions options)
                 RuleId = ruleId ?? family.RuleId,
                 Kind = kind,
                 Notes = notes ?? [],
+                EndLine = span.EndLinePosition.Line + 1,
+                EndColumn = span.EndLinePosition.Character + 1,
             });
         }
     }

@@ -91,6 +91,11 @@ public sealed record Finding(
 
     public AssetKind Kind { get; init; } = AssetKind.Algorithm;
 
+    /// <summary>End of the matched text, 1-based, column exclusive (SARIF region); 0 when unknown.</summary>
+    public int EndLine { get; init; }
+
+    public int EndColumn { get; init; }
+
     /// <summary>Set for AssetKind.Certificate.</summary>
     public CertificateInfo? Certificate { get; init; }
 

@@ -65,7 +65,8 @@ internal static class CertificateScanner
         {
             string label = match.Groups["label"].Value;
             string format = Catalog.PrivateKeyPemLabels.GetValueOrDefault(label, label);
-            findings.Add(PrivateKey(path, LineOf(text, match.Index), format, "PEM private key", $"-----BEGIN {label}-----"));
+            findings.Add(PrivateKey(path, LineOf(text, match.Index), format, "PEM private key", $"-----BEGIN {label}-----")
+                with { EndColumn = match.Length + 1 });
         }
 
         // Certificates: every CERTIFICATE block, in order.
@@ -79,7 +80,7 @@ internal static class CertificateScanner
             {
                 byte[] der = Convert.FromBase64String(span[fields.Base64Data].ToString());
                 if (Certificate(path, extension, LineOf(text, start), der) is { } certificate)
-                    findings.Add(certificate);
+                    findings.Add(certificate with { EndColumn = LineLength(text, start) + 1 });
             }
             offset += fields.Location.End.GetOffset(span.Length);
         }
@@ -149,6 +150,7 @@ internal static class CertificateScanner
             return new Finding(family, parameter, "verify", Catalog.SeverityFor(family, "verify"),
                 path, line, 1, "X.509 certificate", snippet)
             {
+                EndLine = line,
                 RuleId = Catalog.Certificates.Id,
                 Kind = AssetKind.Certificate,
                 Certificate = info,
@@ -161,6 +163,7 @@ internal static class CertificateScanner
         new(Catalog.PrivateKeyMaterial, format, "other", Severity.Critical, path, line, 1, symbol, snippet)
         {
             Kind = AssetKind.PrivateKey,
+            EndLine = line,
         };
 
     /// <summary>The named curve OID in an EC SubjectPublicKeyInfo's parameters.</summary>
@@ -189,6 +192,15 @@ internal static class CertificateScanner
         {
             return null;
         }
+    }
+
+    /// <summary>Length of the line starting at index, without the line break.</summary>
+    private static int LineLength(string text, int index)
+    {
+        int end = text.IndexOf('\n', index);
+        if (end < 0) end = text.Length;
+        if (end > index && text[end - 1] == '\r') end--;
+        return end - index;
     }
 
     private static int LineOf(string text, int index)

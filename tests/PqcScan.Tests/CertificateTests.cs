@@ -176,9 +176,10 @@ public class CertificateTests
             Assert.Matches("^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----$", f.Snippet);
         });
 
-        // No line of key material, base64 body or header, appears in either report.
+        // No line of key material, base64 body or header, appears in any report.
         string console = ConsoleText(result);
-        string cbom = Cbom(result);
+        string cbom = JsonText(Cbom(result));
+        string sarif = JsonText(SarifWriter.Create(result, null));
         var secretLines = files.Values.SelectMany(c => c.Split('\n'))
             .Select(l => l.Trim())
             .Where(l => l.Length > 0 && !l.StartsWith("-----", StringComparison.Ordinal));
@@ -186,6 +187,7 @@ public class CertificateTests
         {
             Assert.DoesNotContain(line, console);
             Assert.DoesNotContain(line, cbom);
+            Assert.DoesNotContain(line, sarif);
         });
     }
 

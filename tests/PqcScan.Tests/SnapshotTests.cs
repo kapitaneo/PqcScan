@@ -19,4 +19,10 @@ public class SnapshotTests
     [InlineData(Profile.Cnsa2)]
     public void Demo_cbom(Profile profile) =>
         MatchesSnapshot(Cbom(Scan(DemoPath, profile)), $"demo-{profile.ToString().ToLowerInvariant()}.cbom.json");
+
+    [Theory]
+    [InlineData(Profile.Nist)]
+    [InlineData(Profile.Cnsa2)]
+    public void Demo_sarif(Profile profile) =>
+        MatchesSnapshot(SarifWriter.Create(Scan(DemoPath, profile), RepoRoot), $"demo-{profile.ToString().ToLowerInvariant()}.sarif.json");
 }

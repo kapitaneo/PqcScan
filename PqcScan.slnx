@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/PqcScan.csproj" />
+  <Project Path="tests/PqcScan.Tests/PqcScan.Tests.csproj" />
+</Solution>

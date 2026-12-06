@@ -13,15 +13,21 @@ public static class ConsoleReport
         {
             Severity.Critical => Paint("CRITICAL", "1;31"),
             Severity.High => Paint("HIGH    ", "33"),
+            Severity.Medium => Paint("MEDIUM  ", "36"),
             _ => Paint("SAFE    ", "32"),
         };
 
+        bool cnsa2 = result.Profile == Profile.Cnsa2;
+
         output.WriteLine(Bold($"PqcScan {Cli.Version}"));
-        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files)"));
+        string profile = cnsa2 ? " · profile cnsa2 (CNSA 2.0)" : "";
+        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files){profile}"));
         output.WriteLine();
 
-        var vulnerable = result.Findings.Where(f => f.Family.Status == QuantumStatus.Vulnerable).ToList();
-        var safe = result.Findings.Where(f => f.Family.Status != QuantumStatus.Vulnerable).ToList();
+        // Critical/High are quantum-vulnerable, Info is the quantum-safe inventory; Medium sits in between.
+        var vulnerable = result.Findings.Where(f => f.Severity >= Severity.High).ToList();
+        var medium = result.Findings.Where(f => f.Severity == Severity.Medium).ToList();
+        var safe = result.Findings.Where(f => f.Severity == Severity.Info).ToList();
 
         void Section(string title, IReadOnlyList<Finding> items)
         {
@@ -40,13 +46,21 @@ public static class ConsoleReport
                 {
                     string where = $"{f.Line}:{f.Column}".PadRight(8);
                     string what = $"{f.AssetName} · {f.Function}".PadRight(30);
-                    output.WriteLine($"    {where}{SeverityLabel(f.Severity)}  {f.Family.RuleId}  {what} {Dim(f.Snippet)}");
+                    output.WriteLine($"    {where}{SeverityLabel(f.Severity)}  {f.RuleId}  {what} {Dim(f.Snippet)}");
+                    foreach (string note in f.Notes)
+                    {
+                        output.WriteLine($"{new string(' ', 22)}{Dim("↳ " + note)}");
+                    }
                 }
             }
             output.WriteLine();
         }
 
         Section("Quantum-vulnerable cryptography", vulnerable);
+        if (medium.Count > 0 || cnsa2)
+        {
+            Section(cnsa2 ? "Not CNSA 2.0 compliant (not quantum-vulnerable)" : "Blocks the PQC migration (not quantum-vulnerable)", medium);
+        }
         Section("Quantum-safe and hybrid (inventory)", safe);
 
         output.WriteLine(Bold("Summary"));
@@ -54,28 +68,51 @@ public static class ConsoleReport
         int high = vulnerable.Count(f => f.Severity == Severity.High);
         output.WriteLine($"  {SeverityLabel(Severity.Critical)}  {critical,4}   key agreement / encryption: harvest-now-decrypt-later applies today");
         output.WriteLine($"  {SeverityLabel(Severity.High)}  {high,4}   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)");
+        if (medium.Count > 0 || cnsa2)
+        {
+            string meaning = cnsa2 ? "not CNSA 2.0 compliant, but not quantum-vulnerable" : "not quantum-vulnerable, but blocks the PQC migration";
+            output.WriteLine($"  {SeverityLabel(Severity.Medium)}  {medium.Count,4}   {meaning}");
+        }
         output.WriteLine($"  {SeverityLabel(Severity.Info)}  {safe.Count,4}   already quantum-safe or hybrid");
 
         if (result.Findings.Count > 0)
         {
-            var byAsset = result.Findings
-                .GroupBy(f => f.AssetName)
-                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-                .Select(g => $"{g.Key} ×{g.Count()}");
-            output.WriteLine($"  By algorithm: {string.Join(", ", byAsset)}");
+            output.WriteLine($"  By algorithm: {CountByAsset(result.Findings)}");
         }
         output.WriteLine();
 
-        if (vulnerable.Count > 0)
+        if (cnsa2)
+        {
+            output.WriteLine(Bold("CNSA 2.0 readiness"));
+            foreach (var (category, requirement) in Catalog.Cnsa2Readiness)
+            {
+                var items = result.Findings.Where(f => Profiles.Cnsa2Category(f) == category).ToList();
+                var missing = items.Where(f => f.Severity >= Severity.Medium).ToList();
+                string status = items.Count == 0 ? Dim("none found")
+                    : missing.Count > 0 ? $"{Paint("not ready", "31")}  {CountByAsset(missing)}"
+                    : $"{Paint("ready    ", "32")}  {CountByAsset(items)}";
+                output.WriteLine($"  {category,-18} {requirement,-34} {status}");
+            }
+            output.WriteLine(Dim($"  {Catalog.Cnsa2Deadline}"));
+            output.WriteLine();
+        }
+
+        var actionable = result.Findings.Where(f => f.Severity >= Severity.Medium).ToList();
+        if (actionable.Count > 0)
         {
             output.WriteLine(Bold("What to do"));
-            foreach (var rule in vulnerable.GroupBy(f => f.Family.RuleId).OrderBy(g => g.Key))
+            foreach (var rule in actionable.GroupBy(f => f.RuleId).OrderBy(g => g.Key))
             {
                 var families = rule.Select(f => f.Family).Distinct().ToList();
                 string names = string.Join("/", families.Select(f => f.Title));
-                output.WriteLine($"  {rule.Key}  {names.PadRight(14)} → {families[0].Recommendation}");
+                output.WriteLine($"  {rule.Key}  {names.PadRight(14)} → {Profiles.Recommendation(families[0], result.Profile)}");
             }
             output.WriteLine();
         }
     }
+
+    private static string CountByAsset(IEnumerable<Finding> findings) => string.Join(", ", findings
+        .GroupBy(f => f.AssetName)
+        .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+        .Select(g => $"{g.Key} ×{g.Count()}"));
 }

@@ -16,8 +16,10 @@ namespace PqcScan
               path                      Folder or file to scan (default: current folder)
 
             Options:
+              --profile <name>          nist (default): quantum-vulnerable cryptography (NIST IR 8547)
+                                        cnsa2: also what CNSA 2.0 does not allow (curves, parameter sets, AES/SHA sizes)
               --cbom <file>             Also write a CycloneDX 1.6 CBOM (JSON) to <file>
-              --fail-on <level>         Exit with code 1 if findings reach this level: none (default), high, critical
+              --fail-on <level>         Exit with code 1 if findings reach this level: none (default), medium, high, critical
               --exclude <dir>           Skip folders with this name (repeatable). bin, obj, .git, node_modules are always skipped
               --no-color                Plain output
               --version                 Print the version
@@ -34,6 +36,7 @@ namespace PqcScan
             string path = ".";
             string? cbomPath = null;
             Severity? failOn = null;
+            Profile profile = Profile.Nist;
             bool color = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
             var exclude = new List<string>();
 
@@ -66,9 +69,18 @@ namespace PqcScan
                         switch (Next()?.ToLowerInvariant())
                         {
                             case "none": failOn = null; break;
+                            case "medium": failOn = Severity.Medium; break;
                             case "high": failOn = Severity.High; break;
                             case "critical": failOn = Severity.Critical; break;
-                            default: return Fail("--fail-on must be none, high or critical");
+                            default: return Fail("--fail-on must be none, medium, high or critical");
+                        }
+                        break;
+                    case "--profile":
+                        switch (Next()?.ToLowerInvariant())
+                        {
+                            case "nist": profile = Profile.Nist; break;
+                            case "cnsa2": profile = Profile.Cnsa2; break;
+                            default: return Fail("--profile must be nist or cnsa2");
                         }
                         break;
                     default:
@@ -81,7 +93,7 @@ namespace PqcScan
             ScanResult result;
             try
             {
-                result = new Scanner(new ScanOptions(path, exclude)).Scan();
+                result = new Scanner(new ScanOptions(path, exclude, profile)).Scan();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

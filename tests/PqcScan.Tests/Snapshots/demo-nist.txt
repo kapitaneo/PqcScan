@@ -1,0 +1,44 @@
+PqcScan 0.1.0
+Scanned <root> (5 C# files, 1 JSON files)
+
+Quantum-vulnerable cryptography
+  KeyExchange.cs
+    9:26    CRITICAL  PQC003  ECDH P-256 · keygen            using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    10:16   CRITICAL  PQC003  ECDH P-256 · keyderive         return ecdh.DeriveKeyMaterial(peer);
+    14:9    CRITICAL  PQC001  RSA · encrypt                  recipient.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
+    18:27   HIGH      PQC002  ECDSA P-384 · keygen           using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+    19:16   HIGH      PQC002  ECDSA P-384 · sign             return ecdsa.SignData(data, HashAlgorithmName.SHA384);
+    22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider(1024);
+  Legacy.cs
+    7:44    HIGH      PQC005  EdDSA · sign                   public Ed25519Signer CreateSigner() => new Ed25519Signer();
+  TokenService.cs
+    11:33   HIGH      PQC001  RSA-2048 · keygen              private readonly RSA _rsa = RSA.Create(2048);
+    14:32   HIGH      PQC001  RSA-2048 · other               new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    14:58   HIGH      PQC010  RS256 (JOSE) · sign            new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    17:9    HIGH      PQC001  RSA-2048 · sign                _rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    19:59   HIGH      PQC001  RSA · other                    public RSA? FromCertificate(X509Certificate2 cert) => cert.GetRSAPrivateKey();
+    21:32   HIGH      PQC010  ES256 (JOSE) · sign            public string Algorithm => "ES256";
+  appsettings.json
+    4:18    HIGH      PQC010  RS256 (JOSE) · sign            "Algorithm": "RS256"
+
+Quantum-safe and hybrid (inventory)
+  PostQuantum.cs
+    9:27    SAFE      PQC100  ML-KEM-768 · keygen            using MLKem kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+    10:9    SAFE      PQC100  ML-KEM-768 · encapsulate       kem.Encapsulate(out byte[] ciphertext, out byte[] secret);
+    12:30   SAFE      PQC101  ML-DSA-65 · keygen             using MLDsa signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+    13:28   SAFE      PQC101  ML-DSA-65 · sign               byte[] signature = signer.SignData(data);
+
+Summary
+  CRITICAL     4   key agreement / encryption: harvest-now-decrypt-later applies today
+  HIGH        10   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
+  SAFE         4   already quantum-safe or hybrid
+  By algorithm: RSA-2048 ×3, ECDH P-256 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA ×2, DSA-1024 ×1, EdDSA ×1, ES256 (JOSE) ×1
+
+What to do
+  PQC001  RSA            → Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203).
+  PQC002  ECDSA          → ML-DSA (FIPS 204); Composite ML-DSA while both sides migrate.
+  PQC003  ECDH           → ML-KEM (FIPS 203); hybrid X25519MLKEM768 for TLS. Exposed to harvest-now-decrypt-later today.
+  PQC004  DSA            → DSA signing is already gone from FIPS 186-5. Replace with ML-DSA (FIPS 204).
+  PQC005  EdDSA          → ML-DSA (FIPS 204).
+  PQC010  JOSE alg       → ML-DSA-44/65/87 JOSE algorithms; check token size against cookie (~4 KB) and header limits.
+

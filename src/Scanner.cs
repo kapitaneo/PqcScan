@@ -9,6 +9,7 @@ namespace PqcScan;
 /// All C# files go into one compilation referencing the running .NET runtime, so calls into
 /// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
 /// BouncyCastle, NSec) are not referenced and are matched by name instead.
+/// Detection does not depend on the profile; Profiles.Apply adjusts the findings afterwards.
 /// </summary>
 public sealed class Scanner(ScanOptions options)
 {
@@ -37,12 +38,12 @@ public sealed class Scanner(ScanOptions options)
         findings.AddRange(ScanCSharp(root, csFiles));
         findings.AddRange(ScanJson(root, jsonFiles));
 
-        var ordered = findings
-            .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol))
+        var ordered = Profiles.Apply(findings, options.Profile)
+            .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId))
             .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
             .ToList();
 
-        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered);
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile);
     }
 
     // ---------------- files ----------------
@@ -166,15 +167,17 @@ public sealed class Scanner(ScanOptions options)
             var method = Resolve(node) as IMethodSymbol;
             if (method is not null)
             {
-                var family = FamilyOf(method.ContainingType) ?? FamilyOf(method.ReturnType);
-                if (family is not null && !IgnoredMethods.Contains(method.Name))
+                var owner = Match(method.ContainingType);
+                if ((owner ?? Match(method.ReturnType)) is { } match && !IgnoredMethods.Contains(method.Name))
                 {
-                    string function = FamilyOf(method.ContainingType) is not null
-                        ? Catalog.FunctionFromMethod(method.Name)
+                    var family = match.Family;
+                    string function = owner is not null
+                        ? Catalog.FunctionFor(family, method.Name)
                         : "other"; // e.g. X509Certificate2.GetRSAPrivateKey(): obtains a key
-                    // Key size / parameter set: from the arguments (RSA.Create(2048)), else from where the
-                    // receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)).
-                    string? parameter = ParameterFrom(model, family, node.ArgumentList, 0)
+                    // Key size / parameter set: fixed by the type (SHA256), else from the arguments (RSA.Create(2048)),
+                    // else from where the receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)).
+                    string? parameter = match.Parameter
+                        ?? ParameterFrom(model, family, node.ArgumentList, 0)
                         ?? (node.Expression is MemberAccessExpressionSyntax receiverAccess
                             ? ParameterFromVariable(model, family, receiverAccess.Expression, 0)
                             : null);
@@ -182,11 +185,11 @@ public sealed class Scanner(ScanOptions options)
                 }
             }
             else if (node.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } access
-                     && Catalog.BclTypes.TryGetValue(receiver.Identifier.ValueText, out var family))
+                     && Catalog.BclType(receiver.Identifier.ValueText) is { } match)
             {
                 // Unresolved static call on a known crypto type, e.g. a file missing its using directive.
-                string function = Catalog.FunctionFromMethod(access.Name.Identifier.ValueText);
-                Add(family, ParameterFrom(family, node.ArgumentList), function, node, access.ToString());
+                string function = Catalog.FunctionFor(match.Family, access.Name.Identifier.ValueText);
+                Add(match.Family, match.Parameter ?? ParameterFrom(match.Family, node.ArgumentList), function, node, access.ToString());
             }
 
             base.VisitInvocationExpression(node);
@@ -209,10 +212,10 @@ public sealed class Scanner(ScanOptions options)
             var type = model.GetTypeInfo(node).Type;
             if (type is not null && type.TypeKind != TypeKind.Error)
             {
-                var family = FamilyOf(type);
-                if (family is not null)
+                if (Match(type) is { } bcl)
                 {
-                    Add(family, ParameterFrom(family, node.ArgumentList), Catalog.FunctionFromType(type.Name), node, $"new {type.Name}");
+                    Add(bcl.Family, bcl.Parameter ?? ParameterFrom(bcl.Family, node.ArgumentList),
+                        Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
                 }
                 return;
             }
@@ -246,9 +249,28 @@ public sealed class Scanner(ScanOptions options)
                 {
                     Add(nsec.Family, nsec.Parameter, nsec.Function, node, node.ToString());
                 }
+                else if (owner == "HashAlgorithmName" && Catalog.HashAlgorithmNames.TryGetValue(member, out var hash)
+                         && IsUnresolvedOrFrom(node, "System.Security.Cryptography"))
+                {
+                    Add(hash.Family, hash.Parameter, "digest", node, node.ToString());
+                }
             }
 
             base.VisitMemberAccessExpression(node);
+        }
+
+        public override void VisitAssignmentExpression(AssignmentExpressionSyntax node)
+        {
+            // aes.KeySize = 128, or new AesCng { KeySize = 128 }: an explicit AES key size below 256 bits.
+            if (node.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                && AssignedMemberName(node.Left) == "KeySize"
+                && model.GetConstantValue(node.Right) is { HasValue: true, Value: int bits } && bits < 256
+                && AssignedOwnerType(node) is { } owner && DerivesFromAny(owner, Catalog.AesTypes))
+            {
+                Add(Catalog.Aes, bits.ToString(), "keygen", node, $"{owner.Name}.KeySize");
+            }
+
+            base.VisitAssignmentExpression(node);
         }
 
         public override void VisitLiteralExpression(LiteralExpressionSyntax node)
@@ -278,8 +300,11 @@ public sealed class Scanner(ScanOptions options)
             return ns.StartsWith(namespacePrefix, StringComparison.Ordinal);
         }
 
-        /// <summary>Family of a System.Security.Cryptography type or any of its base types.</summary>
-        private static AlgorithmFamily? FamilyOf(ITypeSymbol? type)
+        /// <summary>
+        /// Family of a System.Security.Cryptography type or any of its base types, with the parameter
+        /// when the type fixes it (SHA256 → SHA-256).
+        /// </summary>
+        private static (AlgorithmFamily Family, string? Parameter)? Match(ITypeSymbol? type)
         {
             if (type is INamedTypeSymbol { IsGenericType: true } generic && generic.TypeArguments.Length == 1
                 && generic.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T)
@@ -289,14 +314,42 @@ public sealed class Scanner(ScanOptions options)
 
             for (var t = type; t is not null; t = t.BaseType)
             {
-                if (t.ContainingNamespace?.ToDisplayString() == "System.Security.Cryptography"
-                    && Catalog.BclTypes.TryGetValue(t.Name, out var family))
+                if (IsCryptoType(t) && Catalog.BclType(t.Name) is { } match)
                 {
-                    return family;
+                    return match;
                 }
             }
             return null;
         }
+
+        private static bool IsCryptoType(ITypeSymbol type) =>
+            type.ContainingNamespace?.ToDisplayString() == "System.Security.Cryptography";
+
+        /// <summary>True if the type or a base type is one of the named System.Security.Cryptography types.</summary>
+        private static bool DerivesFromAny(ITypeSymbol type, IReadOnlySet<string> names)
+        {
+            for (var t = type; t is not null; t = t.BaseType)
+            {
+                if (IsCryptoType(t) && names.Contains(t.Name)) return true;
+            }
+            return false;
+        }
+
+        private static string? AssignedMemberName(ExpressionSyntax left) => left switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            _ => null,
+        };
+
+        /// <summary>The type whose member is assigned: x.KeySize → the type of x; new T { KeySize = ... } → T.</summary>
+        private ITypeSymbol? AssignedOwnerType(AssignmentExpressionSyntax node) => node.Left switch
+        {
+            MemberAccessExpressionSyntax access => model.GetTypeInfo(access.Expression).Type,
+            IdentifierNameSyntax when node.Parent is InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax creation }
+                => model.GetTypeInfo(creation).Type,
+            _ => null,
+        };
 
         private string? ParameterFrom(AlgorithmFamily family, ArgumentListSyntax? arguments) =>
             ParameterFrom(model, family, arguments, 0);
@@ -375,4 +428,4 @@ public sealed class Scanner(ScanOptions options)
     }
 }
 
-public sealed record ScanOptions(string Path, IReadOnlyList<string> Exclude);
+public sealed record ScanOptions(string Path, IReadOnlyList<string> Exclude, Profile Profile = Profile.Nist);

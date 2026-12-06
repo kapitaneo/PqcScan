@@ -46,8 +46,20 @@ public static partial class Catalog
     public static readonly AlgorithmFamily CompositeMlDsa = new("Composite ML-DSA", "PQC103", "Composite ML-DSA", QuantumStatus.Hybrid, "signature",
         "Hybrid: stays secure while either the classical or the ML-DSA part holds.");
 
+    // ---- Symmetric and hash algorithms: not quantum-vulnerable, reported only by the cnsa2 profile ----
+    // Only where the key size or algorithm is explicit in code (aes.KeySize = 128, SHA256.HashData, HashAlgorithmName.SHA256).
+
+    public static readonly AlgorithmFamily Aes = new("AES", "PQC050", "AES", QuantumStatus.Safe, "block-cipher",
+        "CNSA 2.0 requires AES-256 for all classification levels.", OnlyIn: Profile.Cnsa2);
+
+    public static readonly AlgorithmFamily Sha = new("SHA", "PQC051", "SHA", QuantumStatus.Safe, "hash",
+        "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs).", OnlyIn: Profile.Cnsa2);
+
+    public static readonly AlgorithmFamily Hmac = new("HMAC", "PQC051", "HMAC", QuantumStatus.Safe, "mac",
+        "CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs).", OnlyIn: Profile.Cnsa2);
+
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -70,6 +82,35 @@ public static partial class Catalog
         ["SlhDsa"] = SlhDsa,
         ["CompositeMLDsa"] = CompositeMlDsa,
     };
+
+    /// <summary>System.Security.Cryptography hash and HMAC types; the type itself names the parameter.</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Parameter)> HashTypes =
+        new Dictionary<string, (AlgorithmFamily, string)>
+        {
+            ["SHA1"] = (Sha, "SHA-1"),
+            ["SHA256"] = (Sha, "SHA-256"),
+            ["HMACSHA1"] = (Hmac, "HMAC-SHA1"),
+            ["HMACSHA256"] = (Hmac, "HMAC-SHA256"),
+        };
+
+    /// <summary>HashAlgorithmName members, e.g. HashAlgorithmName.SHA256 passed to SignData.</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Parameter)> HashAlgorithmNames =
+        new Dictionary<string, (AlgorithmFamily, string)>
+        {
+            ["SHA1"] = (Sha, "SHA-1"),
+            ["SHA256"] = (Sha, "SHA-256"),
+        };
+
+    /// <summary>Types whose KeySize is the AES key length (Rijndael with its default 128-bit block is AES).</summary>
+    public static readonly IReadOnlySet<string> AesTypes = new HashSet<string>(StringComparer.Ordinal) { "Aes", "Rijndael" };
+
+    /// <summary>A System.Security.Cryptography type name: its family, and the parameter when the type fixes it (SHA256).</summary>
+    public static (AlgorithmFamily Family, string? Parameter)? BclType(string name)
+    {
+        if (BclTypes.TryGetValue(name, out var family)) return (family, null);
+        if (HashTypes.TryGetValue(name, out var hash)) return (hash.Family, hash.Parameter);
+        return null;
+    }
 
     // ---- Third-party types, matched by name when their assembly is not referenced ----
     // Microsoft.IdentityModel, BouncyCastle.
@@ -206,6 +247,22 @@ public static partial class Catalog
         return "other";
     }
 
+    /// <summary>CycloneDX cryptoFunction for a method of a family's type: hashes digest and MACs tag, whatever the method.</summary>
+    public static string FunctionFor(AlgorithmFamily family, string methodName) => family.Primitive switch
+    {
+        "hash" => "digest",
+        "mac" => "tag",
+        _ => FunctionFromMethod(methodName),
+    };
+
+    /// <summary>CycloneDX cryptoFunction for a constructor of a family's type.</summary>
+    public static string FunctionForType(AlgorithmFamily family, string typeName) => family.Primitive switch
+    {
+        "hash" => "digest",
+        "mac" => "tag",
+        _ => FunctionFromType(typeName),
+    };
+
     /// <summary>CycloneDX cryptoFunction for a constructor of a BCL type.</summary>
     public static string FunctionFromType(string typeName)
     {
@@ -242,6 +299,10 @@ public static partial class Catalog
     {
         if (family.Status == QuantumStatus.Vulnerable) return 0;
         if (parameter is null) return null;
+        // NIST categories are defined by AES-128 (1), SHA-256 collisions (2), AES-192 (3), SHA-384 (4), AES-256 (5).
+        if (family == Aes) return parameter switch { "128" => 1, "192" => 3, "256" => 5, _ => null };
+        if (family == Sha) return parameter == "SHA-256" ? 2 : null;
+        if (family == Hmac) return null;
         if (parameter.Contains("512") && family == MlKem) return 1;
         if (parameter.Contains("768")) return 3;
         if (parameter.Contains("1024")) return 5;
@@ -268,11 +329,17 @@ public static partial class Catalog
         ("ECDSA" or "ECDH", "P-256") => 128,
         ("ECDSA" or "ECDH", "P-384") => 192,
         ("ECDSA" or "ECDH", "P-521") => 256,
+        ("AES", "128") => 128,
+        ("AES", "192") => 192,
         _ => null,
     };
 
     public static string? OidFor(AlgorithmFamily family, string? parameter) => parameter switch
     {
+        "SHA-1" => "1.3.14.3.2.26",
+        "SHA-256" => "2.16.840.1.101.3.4.2.1",
+        "HMAC-SHA1" => "1.2.840.113549.2.7",
+        "HMAC-SHA256" => "1.2.840.113549.2.9",
         "ML-DSA-44" => "2.16.840.1.101.3.4.3.17",
         "ML-DSA-65" => "2.16.840.1.101.3.4.3.18",
         "ML-DSA-87" => "2.16.840.1.101.3.4.3.19",
@@ -281,4 +348,95 @@ public static partial class Catalog
         "ML-KEM-1024" => "2.16.840.1.101.3.4.4.3",
         _ => family.Oid,
     };
+
+    // ---- CNSA 2.0 profile ----
+    // Algorithms: CNSSP 15 (March 2025) as tabulated in NSA CSA PP-26-4956 (December 2026), Table I.
+    // Inventory checks ("elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA"): PP-26-4956, action 1.
+    // CNSA 1.0 minimums (RSA/DH 3072-bit, P-384): PP-26-4956, Table II.
+
+    /// <summary>The only curves CNSA allows for ECDH and ECDSA while classical algorithms remain in use.</summary>
+    public static readonly IReadOnlySet<string> CnsaCurves = new HashSet<string>(StringComparer.Ordinal) { "P-384", "P-521" };
+
+    /// <summary>CNSA 1.0 minimum modulus for RSA and Diffie-Hellman.</summary>
+    public const int CnsaMinimumModulusBits = 3072;
+
+    /// <summary>Quantum-safe parameter sets outside CNSA 2.0: Medium in the cnsa2 profile.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Cnsa2ParameterSets = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["ML-KEM-512"] = "CNSA 2.0 requires ML-KEM-1024",
+        ["ML-KEM-768"] = "CNSA 2.0 requires ML-KEM-1024",
+        ["ML-DSA-44"] = "CNSA 2.0 requires ML-DSA-87",
+        ["ML-DSA-65"] = "CNSA 2.0 requires ML-DSA-87",
+    };
+
+    /// <summary>ML-KEM / ML-DSA whose parameter set could not be read from code: Medium in the cnsa2 profile.</summary>
+    public static readonly IReadOnlyDictionary<AlgorithmFamily, string> Cnsa2UnknownParameter = new Dictionary<AlgorithmFamily, string>
+    {
+        [MlKem] = "verify the parameter set: CNSA 2.0 requires ML-KEM-1024",
+        [MlDsa] = "verify the parameter set: CNSA 2.0 requires ML-DSA-87",
+    };
+
+    /// <summary>
+    /// Families outside CNSA 1.0 and 2.0 altogether, with the note shown in the cnsa2 profile.
+    /// Quantum-safe and symmetric families become Medium; quantum-vulnerable ones keep their severity.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<AlgorithmFamily, string> Cnsa2FamilyNotes = new Dictionary<AlgorithmFamily, string>
+    {
+        [SlhDsa] = "not in CNSA 2.0: use ML-DSA-87, or LMS/XMSS for firmware signing",
+        [Dsa] = "not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0",
+        [EdDsa] = "not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0",
+        [X25519] = "not CNSA-approved: X25519/X448 are in neither CNSA 1.0 nor CNSA 2.0",
+        [Aes] = "CNSA 2.0 requires AES-256",
+        [Sha] = "CNSA 2.0 requires SHA-384 or SHA-512",
+        [Hmac] = "CNSA 2.0 requires SHA-384 or SHA-512",
+    };
+
+    /// <summary>The algorithm behind a JOSE name, so "ES256" gets the same CNSA checks as ECDSA P-256.</summary>
+    public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string? Parameter)> JoseUnderlying =
+        new Dictionary<string, (AlgorithmFamily, string?)>(StringComparer.Ordinal)
+        {
+            ["ES256"] = (Ecdsa, "P-256"),
+            ["ES384"] = (Ecdsa, "P-384"),
+            ["ES512"] = (Ecdsa, "P-521"),
+            ["ES256K"] = (Ecdsa, "secp256k1"),
+            ["EdDSA"] = (EdDsa, null),
+            ["ECDH-ES"] = (Ecdh, null),
+            ["ECDH-ES+A128KW"] = (Ecdh, null),
+            ["ECDH-ES+A192KW"] = (Ecdh, null),
+            ["ECDH-ES+A256KW"] = (Ecdh, null),
+        };
+
+    /// <summary>The underlying algorithm and parameter of a finding (JOSE names resolved), for CNSA checks.</summary>
+    public static (AlgorithmFamily Family, string? Parameter) Underlying(AlgorithmFamily family, string? parameter) =>
+        family == Jose && parameter is not null && JoseUnderlying.TryGetValue(parameter, out var underlying)
+            ? underlying
+            : (family, parameter);
+
+    /// <summary>"What to do" advice in the cnsa2 profile, where it differs from the family's general advice.</summary>
+    public static readonly IReadOnlyDictionary<AlgorithmFamily, string> Cnsa2Recommendations = new Dictionary<AlgorithmFamily, string>
+    {
+        [Rsa] = "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0).",
+        [Ecdsa] = "ML-DSA-87 (CNSA 2.0); until then only P-384 or P-521.",
+        [Ecdh] = "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today.",
+        [Dh] = "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today.",
+        [X25519] = "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today.",
+        [Dsa] = "ML-DSA-87 (CNSA 2.0). DSA is not CNSA-approved.",
+        [EdDsa] = "ML-DSA-87 (CNSA 2.0). EdDSA is not CNSA-approved.",
+        [Jose] = "ML-DSA-87 JOSE algorithm (CNSA 2.0); check token size against cookie (~4 KB) and header limits.",
+        [MlKem] = "ML-KEM-1024 for all classification levels (CNSA 2.0).",
+        [MlDsa] = "ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing.",
+        [SlhDsa] = "Not in CNSA 2.0: ML-DSA-87, or LMS/XMSS for firmware and software signing.",
+    };
+
+    /// <summary>Rows of the "CNSA 2.0 readiness" summary: category and what CNSA 2.0 requires there.</summary>
+    public static readonly IReadOnlyList<(string Category, string Requirement)> Cnsa2Readiness =
+    [
+        ("Key establishment", "ML-KEM-1024"),
+        ("Signatures", "ML-DSA-87; LMS/XMSS for firmware"),
+        ("Symmetric", "AES-256"),
+        ("Hashing", "SHA-384 / SHA-512"),
+    ];
+
+    /// <summary>Verified in the NSA CNSA 2.0 FAQ v2.2 (October 2026), "Timeframe".</summary>
+    public const string Cnsa2Deadline = "CNSSP 15: CNSA 2.0 is required in all new NSS acquisitions from January 1, 2027.";
 }

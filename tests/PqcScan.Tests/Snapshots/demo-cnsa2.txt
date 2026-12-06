@@ -1,0 +1,79 @@
+PqcScan 0.1.0
+Scanned <root> (5 C# files, 1 JSON files) · profile cnsa2 (CNSA 2.0)
+
+Quantum-vulnerable cryptography
+  KeyExchange.cs
+    9:26    CRITICAL  PQC003  ECDH P-256 · keygen            using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                      ↳ not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)
+    10:16   CRITICAL  PQC003  ECDH P-256 · keyderive         return ecdh.DeriveKeyMaterial(peer);
+                      ↳ not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)
+    14:9    CRITICAL  PQC001  RSA · encrypt                  recipient.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
+    18:27   HIGH      PQC002  ECDSA P-384 · keygen           using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+    19:16   HIGH      PQC002  ECDSA P-384 · sign             return ecdsa.SignData(data, HashAlgorithmName.SHA384);
+    22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider(1024);
+                      ↳ not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0
+  Legacy.cs
+    7:44    HIGH      PQC005  EdDSA · sign                   public Ed25519Signer CreateSigner() => new Ed25519Signer();
+                      ↳ not CNSA-approved: EdDSA is in neither CNSA 1.0 nor CNSA 2.0
+  TokenService.cs
+    11:33   HIGH      PQC001  RSA-2048 · keygen              private readonly RSA _rsa = RSA.Create(2048);
+                      ↳ not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits
+    14:32   HIGH      PQC001  RSA-2048 · other               new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+                      ↳ not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits
+    14:58   HIGH      PQC010  RS256 (JOSE) · sign            new SigningCredentials(new RsaSecurityKey(_rsa), SecurityAlgorithms.RsaSha256);
+    17:9    HIGH      PQC001  RSA-2048 · sign                _rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                      ↳ not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits
+    19:59   HIGH      PQC001  RSA · other                    public RSA? FromCertificate(X509Certificate2 cert) => cert.GetRSAPrivateKey();
+    21:32   HIGH      PQC010  ES256 (JOSE) · sign            public string Algorithm => "ES256";
+                      ↳ not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)
+  appsettings.json
+    4:18    HIGH      PQC010  RS256 (JOSE) · sign            "Algorithm": "RS256"
+
+Not CNSA 2.0 compliant (not quantum-vulnerable)
+  PostQuantum.cs
+    9:27    MEDIUM    PQC100  ML-KEM-768 · keygen            using MLKem kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+                      ↳ CNSA 2.0 requires ML-KEM-1024
+    10:9    MEDIUM    PQC100  ML-KEM-768 · encapsulate       kem.Encapsulate(out byte[] ciphertext, out byte[] secret);
+                      ↳ CNSA 2.0 requires ML-KEM-1024
+    12:30   MEDIUM    PQC101  ML-DSA-65 · keygen             using MLDsa signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+                      ↳ CNSA 2.0 requires ML-DSA-87
+    13:28   MEDIUM    PQC101  ML-DSA-65 · sign               byte[] signature = signer.SignData(data);
+                      ↳ CNSA 2.0 requires ML-DSA-87
+  Symmetric.cs
+    11:9    MEDIUM    PQC050  AES-128 · keygen               aes.KeySize = 128;
+                      ↳ CNSA 2.0 requires AES-256
+    15:47   MEDIUM    PQC051  SHA-256 · digest               public byte[] Fingerprint(byte[] data) => SHA256.HashData(data);
+                      ↳ CNSA 2.0 requires SHA-384 or SHA-512
+  TokenService.cs
+    17:29   MEDIUM    PQC051  SHA-256 · digest               _rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                      ↳ CNSA 2.0 requires SHA-384 or SHA-512
+
+Quantum-safe and hybrid (inventory)
+  none found
+
+Summary
+  CRITICAL     4   key agreement / encryption: harvest-now-decrypt-later applies today
+  HIGH        10   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
+  MEDIUM       7   not CNSA 2.0 compliant, but not quantum-vulnerable
+  SAFE         0   already quantum-safe or hybrid
+  By algorithm: RSA-2048 ×3, ECDH P-256 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA ×2, SHA-256 ×2, AES-128 ×1, DSA-1024 ×1, EdDSA ×1, ES256 (JOSE) ×1
+
+CNSA 2.0 readiness
+  Key establishment  ML-KEM-1024                        not ready  ECDH P-256 ×2, ML-KEM-768 ×2, RSA ×1
+  Signatures         ML-DSA-87; LMS/XMSS for firmware   not ready  RSA-2048 ×3, ECDSA P-384 ×2, ML-DSA-65 ×2, RS256 (JOSE) ×2, DSA-1024 ×1, EdDSA ×1, ES256 (JOSE) ×1, RSA ×1
+  Symmetric          AES-256                            not ready  AES-128 ×1
+  Hashing            SHA-384 / SHA-512                  not ready  SHA-256 ×2
+  CNSSP 15: CNSA 2.0 is required in all new NSS acquisitions from January 1, 2027.
+
+What to do
+  PQC001  RSA            → Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0).
+  PQC002  ECDSA          → ML-DSA-87 (CNSA 2.0); until then only P-384 or P-521.
+  PQC003  ECDH           → ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today.
+  PQC004  DSA            → ML-DSA-87 (CNSA 2.0). DSA is not CNSA-approved.
+  PQC005  EdDSA          → ML-DSA-87 (CNSA 2.0). EdDSA is not CNSA-approved.
+  PQC010  JOSE alg       → ML-DSA-87 JOSE algorithm (CNSA 2.0); check token size against cookie (~4 KB) and header limits.
+  PQC050  AES            → CNSA 2.0 requires AES-256 for all classification levels.
+  PQC051  SHA            → CNSA 2.0 requires SHA-384 or SHA-512 (HMAC-SHA384/512 for MACs).
+  PQC100  ML-KEM         → ML-KEM-1024 for all classification levels (CNSA 2.0).
+  PQC101  ML-DSA         → ML-DSA-87 (CNSA 2.0); LMS/XMSS for firmware and software signing.
+

@@ -43,8 +43,17 @@ public static class CbomWriter
                 ["line"] = f.Line,
                 ["offset"] = f.Column,
                 ["symbol"] = f.Symbol,
-                ["additionalContext"] = $"{f.Family.RuleId} {f.Severity.ToString().ToLowerInvariant()} {f.Function}",
+                ["additionalContext"] = AdditionalContext(f),
             }).ToArray());
+
+            // CycloneDX properties allow repeated names: one pqcscan:rule per rule that reported this asset.
+            var properties = new JsonArray();
+            foreach (string rule in asset.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
+            {
+                properties.Add(Property("pqcscan:rule", rule));
+            }
+            properties.Add(Property("pqcscan:quantumStatus", family.Status.ToString().ToLowerInvariant()));
+            properties.Add(Property("pqcscan:recommendation", Profiles.Recommendation(family, result.Profile)));
 
             components.Add(new JsonObject
             {
@@ -53,11 +62,32 @@ public static class CbomWriter
                 ["name"] = asset.First().AssetName,
                 ["cryptoProperties"] = cryptoProperties,
                 ["evidence"] = new JsonObject { ["occurrences"] = occurrences },
-                ["properties"] = new JsonArray(
-                    Property("pqcscan:rule", family.RuleId),
-                    Property("pqcscan:quantumStatus", family.Status.ToString().ToLowerInvariant()),
-                    Property("pqcscan:recommendation", family.Recommendation)),
+                ["properties"] = properties,
             });
+        }
+
+        var metadata = new JsonObject
+        {
+            ["timestamp"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            ["tools"] = new JsonObject
+            {
+                ["components"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "application",
+                    ["name"] = "PqcScan",
+                    ["version"] = Cli.Version,
+                }),
+            },
+            ["component"] = new JsonObject
+            {
+                ["type"] = "application",
+                ["bom-ref"] = "scanned-root",
+                ["name"] = Path.GetFileName(result.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+            },
+        };
+        if (result.Profile != Profile.Nist)
+        {
+            metadata["properties"] = new JsonArray(Property("pqcscan:profile", result.Profile.ToString().ToLowerInvariant()));
         }
 
         var bom = new JsonObject
@@ -66,29 +96,18 @@ public static class CbomWriter
             ["specVersion"] = "1.6",
             ["serialNumber"] = $"urn:uuid:{Guid.NewGuid()}",
             ["version"] = 1,
-            ["metadata"] = new JsonObject
-            {
-                ["timestamp"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                ["tools"] = new JsonObject
-                {
-                    ["components"] = new JsonArray(new JsonObject
-                    {
-                        ["type"] = "application",
-                        ["name"] = "PqcScan",
-                        ["version"] = Cli.Version,
-                    }),
-                },
-                ["component"] = new JsonObject
-                {
-                    ["type"] = "application",
-                    ["bom-ref"] = "scanned-root",
-                    ["name"] = Path.GetFileName(result.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                },
-            },
+            ["metadata"] = metadata,
             ["components"] = components,
         };
 
         return bom.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>"PQC001 high sign", followed by any notes: "PQC100 medium keygen; CNSA 2.0 requires ML-KEM-1024".</summary>
+    private static string AdditionalContext(Finding f)
+    {
+        string context = $"{f.RuleId} {f.Severity.ToString().ToLowerInvariant()} {f.Function}";
+        return f.Notes.Count == 0 ? context : $"{context}; {string.Join("; ", f.Notes)}";
     }
 
     /// <summary>RSA used only to encrypt/decrypt is public-key encryption, otherwise a signature scheme.</summary>

@@ -11,7 +11,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>pqcscan</ToolCommandName>
     <PackageId>PqcScan</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>Finds quantum-vulnerable cryptography (RSA, ECDSA, ECDH, DSA, EdDSA, JOSE algs) in .NET code and writes a CycloneDX 1.6 CBOM.</Description>
     <PackageTags>post-quantum;pqc;cryptography;cbom;cyclonedx;security;roslyn</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

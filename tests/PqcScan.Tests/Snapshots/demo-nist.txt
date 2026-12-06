@@ -1,4 +1,4 @@
-PqcScan 0.1.0
+PqcScan 0.2.0
 Scanned <root> (8 C# files, 2 JSON files, 1 certificate/key files)
 
 Quantum-vulnerable cryptography

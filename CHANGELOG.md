@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<Version>` in `PqcScan.csproj`. It is no longer a second copy in code.
 - The PQC030 rule description mentions Kestrel JSON configuration.
 
+### Fixed
+
+- Output redirected to a file, a pipe or a CI log is UTF-8, without a byte order mark. On Windows
+  it used the console's code page, which turned `↳` and `→` into `?`, `×` into `x`, and lost
+  paths in other scripts. Output to the console itself was not affected.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

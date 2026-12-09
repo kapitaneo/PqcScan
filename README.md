@@ -60,6 +60,14 @@ pqcscan path/to/your/solution --cbom cbom.json --sarif pqcscan.sarif
 
 Exit codes: `0` done, `1` findings at or above `--fail-on`, `2` bad arguments or scan error.
 
+Output redirected to a file, a pipe or a CI log is UTF-8, without a byte order mark.
+PowerShell reads the output of native commands in the console's code page, so before capturing it
+in a variable, or in Windows PowerShell 5.1 before `>`, run:
+
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+```
+
 ## What it finds
 
 | Rule | Algorithm | Severity | Detected in |

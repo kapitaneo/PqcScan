@@ -16,11 +16,19 @@ public static class CbomWriter
     {
         var components = new JsonArray();
 
-        var algorithms = result.Findings.Where(f => f.Kind is AssetKind.Algorithm or AssetKind.Certificate);
-        foreach (var asset in algorithms.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName))
+        // Algorithms used in code and config, certificates' public key algorithms, and the algorithms of private keys
+        // found in the repository (which the private-key component points at).
+        var uses = result.Findings
+            .Where(f => f.Kind is AssetKind.Algorithm or AssetKind.Certificate)
+            .Select(f => (Algorithm: (f.Family, f.Parameter), Finding: f))
+            .Concat(result.Findings
+                .Where(f => f is { Kind: AssetKind.PrivateKey, KeyAlgorithm: not null })
+                .Select(f => (Algorithm: (f.KeyAlgorithm!.Family, f.KeyAlgorithm.Parameter), Finding: f)));
+        foreach (var use in uses.GroupBy(u => u.Algorithm).OrderBy(g => Catalog.AssetName(g.Key.Family, g.Key.Parameter)))
         {
-            var family = asset.Key.Family;
-            string? parameter = asset.Key.Parameter;
+            var (family, parameter) = use.Key;
+            var asset = use.Select(u => u.Finding).ToList();
+            string name = Catalog.AssetName(family, parameter);
             var functions = asset.Select(f => f.Function).Distinct().OrderBy(f => f).ToList();
 
             var algorithm = new JsonObject
@@ -54,8 +62,8 @@ public static class CbomWriter
             components.Add(new JsonObject
             {
                 ["type"] = "cryptographic-asset",
-                ["bom-ref"] = AlgorithmRef(asset.First()),
-                ["name"] = asset.First().AssetName,
+                ["bom-ref"] = AlgorithmRef(name),
+                ["name"] = name,
                 ["cryptoProperties"] = cryptoProperties,
                 ["evidence"] = Evidence(asset),
                 ["properties"] = properties,
@@ -226,7 +234,7 @@ public static class CbomWriter
         var material = new JsonObject
         {
             ["type"] = "public-key",
-            ["algorithmRef"] = AlgorithmRef(f),
+            ["algorithmRef"] = AlgorithmRef(f.AssetName),
         };
         if (f.Certificate!.KeySize is int size) material["size"] = size;
 
@@ -243,10 +251,14 @@ public static class CbomWriter
         };
     }
 
-    /// <summary>A private key found in the repository. Never carries the key itself: no value, only where and in what format.</summary>
+    /// <summary>
+    /// A private key found in the repository. Never carries the key itself: no value, only where, in what format,
+    /// and which algorithm (algorithmRef) when the key file names it.
+    /// </summary>
     private static JsonObject PrivateKey(Finding f, Profile profile)
     {
         var material = new JsonObject { ["type"] = "private-key" };
+        if (f.KeyAlgorithm is { } algorithm) material["algorithmRef"] = AlgorithmRef(algorithm.Name);
         if (f.Parameter is not null) material["format"] = f.Parameter;
 
         return new JsonObject
@@ -268,7 +280,7 @@ public static class CbomWriter
 
     // ---------------- helpers ----------------
 
-    private static string AlgorithmRef(Finding f) => $"crypto/{Slug(f.AssetName)}";
+    private static string AlgorithmRef(string assetName) => $"crypto/{Slug(assetName)}";
 
     private static string SignatureRef(CertificateInfo info) => $"crypto/signature/{Slug(info.SignatureAlgorithm)}";
 

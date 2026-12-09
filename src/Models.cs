@@ -71,6 +71,16 @@ public sealed record CertificateInfo(
     string Format,                  // CycloneDX certificateFormat: "X.509"
     string Extension);              // CycloneDX certificateExtension: "crt", "pem", "cer", "der"
 
+/// <summary>
+/// The algorithm of a private key found in the repository (PQC041), from its PEM label, its PKCS#8
+/// AlgorithmIdentifier or its OpenSSH public key; never from the key itself.
+/// </summary>
+public sealed record KeyAlgorithm(AlgorithmFamily Family, string? Parameter)
+{
+    /// <summary>e.g. "RSA", "ECDSA P-256", "Ed25519", "ML-DSA-65".</summary>
+    public string Name => Catalog.AssetName(Family, Parameter);
+}
+
 /// <summary>One place in the code where a cryptographic algorithm is used.</summary>
 public sealed record Finding(
     AlgorithmFamily Family,
@@ -99,6 +109,9 @@ public sealed record Finding(
     /// <summary>Set for AssetKind.Certificate.</summary>
     public CertificateInfo? Certificate { get; init; }
 
+    /// <summary>Set for AssetKind.PrivateKey when the key's algorithm is known.</summary>
+    public KeyAlgorithm? KeyAlgorithm { get; init; }
+
     /// <summary>What the report shows next to the asset: the function, or what was found ("certificate", "in repository", "enabled").</summary>
     public string What => Kind switch
     {
@@ -108,8 +121,10 @@ public sealed record Finding(
         _ => Function,
     };
 
-    /// <summary>Name of the cryptographic asset, e.g. "RSA-2048", "ECDSA P-256", "RS256 (JOSE)".</summary>
-    public string AssetName => Catalog.AssetName(Family, Parameter);
+    /// <summary>Name of the cryptographic asset, e.g. "RSA-2048", "ECDSA P-256", "RS256 (JOSE)", "Private key (RSA, PKCS#8)".</summary>
+    public string AssetName => KeyAlgorithm is { } key && Parameter is not null
+        ? $"{Family.Title} ({key.Name}, {Parameter})"
+        : Catalog.AssetName(Family, Parameter);
 }
 
 public sealed record ScanResult(

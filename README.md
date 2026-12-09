@@ -71,11 +71,11 @@ Exit codes: `0` done, `1` findings at or above `--fail-on`, `2` bad arguments or
 | PQC005 | EdDSA | High | BouncyCastle `Ed25519Signer`, NSec `SignatureAlgorithm.Ed25519` |
 | PQC010 | JOSE algorithms | High / Critical | `"RS256"`, `"ES256"`, `"PS256"`, `"RSA-OAEP"`, `"ECDH-ES"`... in C# strings, `SecurityAlgorithms.*` and `*.json` config |
 | PQC020 | RSA (Data Protection) | Critical | `ProtectKeysWithCertificate`, `ProtectKeysWithAzureKeyVault`: the ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key |
-| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols` |
+| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols`, `ServicePointManager.SecurityProtocol` (with a note: on .NET Core and later it affects only `HttpWebRequest`, `WebClient` and `FtpWebRequest`); in JSON config, `Kestrel:EndpointDefaults:SslProtocols`, `Kestrel:Endpoints:<name>:SslProtocols` and their `Sni:<host>` overrides |
 | PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
 | PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
 | PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Notes certificates valid past 2030 |
-| PQC041 | Private keys | Critical | PEM private key blocks in those files; `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
+| PQC041 | Private keys | Critical; inventory if the key is ML-DSA, ML-KEM or SLH-DSA | PEM private key blocks in those files and in `*.key`, DER PKCS#8 in `*.key`, OpenSSH keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`). The algorithm comes from the PEM label, the PKCS#8 AlgorithmIdentifier or the OpenSSH public key. `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
 | PQC050 | AES below 256 bits | Medium, `cnsa2` only | `aes.KeySize = 128`, `new AesCng { KeySize = 192 }` |
 | PQC051 | SHA-1, SHA-256 | Medium, `cnsa2` only | `SHA256.HashData`, `SHA1.Create()`, `HashAlgorithmName.SHA256`, `HMACSHA256` |
 | PQC100–103 | ML-KEM, ML-DSA, SLH-DSA, Composite ML-DSA | Safe; Medium in `cnsa2` outside CNSA 2.0 | .NET 10 `System.Security.Cryptography` PQC types, JOSE `"ML-DSA-65"` |
@@ -88,7 +88,15 @@ anything outside CNSA 2.0.
 
 Key sizes, curves and parameter sets are read from code where possible: `RSA.Create(2048)` → RSA-2048,
 `ECCurve.NamedCurves.nistP256` → P-256, `MLKemAlgorithm.MLKem768` → ML-KEM-768. For calls such as
-`_rsa.SignData(...)` PqcScan follows `_rsa` back to where it was created.
+`_rsa.SignData(...)` PqcScan follows `_rsa` back to where it was created, and to a `KeySize` set
+afterwards: `rsa.KeySize = 1024` in the same method, `_rsa.KeySize = 3072` in a constructor or any
+member of the class, or `new RSACng { KeySize = 1024 }`. For ECDSA and ECDH, `KeySize` 256, 384 or
+521 means P-256, P-384 or P-521. If a key is given several different sizes, its size stays unknown.
+Curves given by name or OID are read too, when the string is a constant:
+`ECCurve.CreateFromFriendlyName("secp384r1")`, `ECCurve.CreateFromValue("1.3.132.0.34")`, or
+`ECCurve.CreateFromOid(...)` with `new Oid(...)`, `Oid.FromFriendlyName(...)` or `Oid.FromOidValue(...)`.
+The CNG, SEC 2 and X9.62 names and the OIDs of the NIST curves (`ECDSA_P384`, `secp384r1`,
+`prime256v1`, …) all map to P-256, P-384 or P-521, in any case; other curves keep their name.
 
 ## Profiles
 
@@ -138,8 +146,9 @@ Beyond algorithms:
   format, extension) whose `signatureAlgorithmRef` points at the signature algorithm and whose
   `subjectPublicKeyRef` points at a `related-crypto-material` public key, which in turn names its
   algorithm (`algorithmRef`).
-- **Private keys**: a `related-crypto-material` component of type `private-key` with its format and
-  location only. The key itself is never written.
+- **Private keys**: a `related-crypto-material` component of type `private-key` with its format, its
+  location and, when the key file names it, its algorithm (`algorithmRef`). The key itself is never
+  written.
 - **TLS versions**: `protocol` components with `protocolProperties.type` and `version`.
 - With `--profile cnsa2`, the profile is recorded in `metadata.properties`.
 
@@ -208,19 +217,26 @@ Alerts appear under **Security → Code scanning**.
   same findings.
 - Third-party libraries (Microsoft.IdentityModel, BouncyCastle, NSec) are not referenced, so their
   types are matched by name.
-- JSON files are searched for JOSE `alg` values and SSH key types.
+- JSON files are searched for JOSE `alg` values and SSH key types, and read as JSON (comments and
+  trailing commas allowed) for the `SslProtocols` arrays Kestrel reads. Configuration keys and
+  protocol names match case-insensitively, as Kestrel matches them; a single string is ignored by
+  Kestrel and so by PqcScan.
 - Certificate files are parsed with `X509CertificateLoader`. Private keys are recognized by their
-  PEM label alone, and PKCS#12 files are never opened, so no password is ever tried.
+  PEM label, or in `*.key` files as DER PKCS#8. Their algorithm is read from the label, the PKCS#8
+  AlgorithmIdentifier or the OpenSSH public key, never from the private key fields. A `*.key` file
+  that holds neither (a Keynote file, say) is skipped silently. PKCS#12 files are never opened, so
+  no password is ever tried.
 
 ## Limitations
 
 - C#, JSON and certificate/key files only: no VB.NET, F#, Razor or XML config.
 - No full data-flow analysis: a key created in one method and passed around may show without a size.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
-- TLS versions set in configuration (such as Kestrel's `SslProtocols` in `appsettings.json`) or left
-  to the OS are not read.
-- Private keys are looked for in `.pem`, `.crt`, `.cer`, `.der`, `.pfx` and `.p12` files, not in
-  other extensions such as `.key`.
+- TLS versions left to the OS are not known, and only JSON files are read for Kestrel's
+  `SslProtocols`: environment variables, command-line arguments and other configuration sources are
+  not.
+- Binary private keys are recognized only as PKCS#8 in `.key` files: DER PKCS#1 or SEC1 keys, and
+  DER keys under other extensions, are not. RSA key sizes of private keys are not read.
 - SSH algorithm lists in one string (`"ssh-ed25519,rsa-sha2-512"`) are not split.
 - A `CmsSigner` built from a certificate alone is reported as High even if its key is ML-DSA; only a
   signer given an `MLDsa`, `SlhDsa` or `CompositeMLDsa` key directly counts as quantum-safe.

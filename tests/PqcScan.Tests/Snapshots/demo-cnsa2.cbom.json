@@ -151,6 +151,13 @@
             "offset": 31,
             "symbol": "new DSACryptoServiceProvider",
             "additionalContext": "PQC004 critical keygen; not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 22,
+            "offset": 31,
+            "symbol": "new DSACryptoServiceProvider",
+            "additionalContext": "PQC004 critical keygen; not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
           }
         ]
       },
@@ -218,6 +225,103 @@
         {
           "name": "pqcscan:recommendation",
           "value": "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdh-p-384",
+      "name": "ECDH P-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "P-384",
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Curves.cs",
+            "line": 13,
+            "offset": 26,
+            "symbol": "ECDiffieHellman.Create",
+            "additionalContext": "PQC003 critical keygen"
+          },
+          {
+            "location": "Curves.cs",
+            "line": 14,
+            "offset": 16,
+            "symbol": "ECDiffieHellman.DeriveKeyMaterial",
+            "additionalContext": "PQC003 critical keyderive"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC003"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM-1024 (CNSA 2.0). Exposed to harvest-now-decrypt-later today."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdsa-p-256",
+      "name": "ECDSA P-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "parameterSetIdentifier": "P-256",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.2.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Curves.cs",
+            "line": 8,
+            "offset": 33,
+            "symbol": "ECDsa.Create",
+            "additionalContext": "PQC002 high keygen; not CNSA-approved: curve P-256 (only P-384 or P-521 for ECDH/ECDSA)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC002"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA-87 (CNSA 2.0); until then only P-384 or P-521."
         }
       ]
     },
@@ -625,6 +729,59 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa-1024",
+      "name": "RSA-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "1024",
+          "classicalSecurityLevel": 80,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeySizes.cs",
+            "line": 17,
+            "offset": 25,
+            "symbol": "RSA.Create",
+            "additionalContext": "PQC001 high keygen; not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 19,
+            "offset": 16,
+            "symbol": "RSA.Encrypt",
+            "additionalContext": "PQC001 critical encrypt; not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/rsa-2048",
       "name": "RSA-2048",
       "cryptoProperties": {
@@ -685,6 +842,59 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA-87. Encryption / key transport: ML-KEM-1024 (CNSA 2.0)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa-3072",
+      "name": "RSA-3072",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen",
+            "sign"
+          ],
+          "parameterSetIdentifier": "3072",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeySizes.cs",
+            "line": 8,
+            "offset": 40,
+            "symbol": "RSA.Create",
+            "additionalContext": "PQC001 high keygen"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 13,
+            "offset": 9,
+            "symbol": "RSA.SignData",
+            "additionalContext": "PQC001 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
         },
         {
           "name": "pqcscan:quantumStatus",
@@ -890,6 +1100,13 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "LegacyHttp.cs",
+            "line": 10,
+            "offset": 9,
+            "symbol": "ServicePointManager.SecurityProtocol",
+            "additionalContext": "PQC030 high enabled; deprecated by RFC 8996; on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest"
+          },
+          {
             "location": "Tls.cs",
             "line": 19,
             "offset": 9,
@@ -923,6 +1140,13 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "LegacyHttp.cs",
+            "line": 10,
+            "offset": 9,
+            "symbol": "ServicePointManager.SecurityProtocol",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest; CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          {
             "location": "Tls.cs",
             "line": 13,
             "offset": 37,
@@ -934,6 +1158,13 @@
             "line": 25,
             "offset": 13,
             "symbol": "HttpsConnectionAdapterOptions.SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          {
+            "location": "appsettings.json",
+            "line": 8,
+            "offset": 25,
+            "symbol": "Kestrel:EndpointDefaults:SslProtocols",
             "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
           }
         ]

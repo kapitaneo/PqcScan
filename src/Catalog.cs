@@ -73,7 +73,7 @@ public static partial class Catalog
         "for firmware and software signing, LMS or XMSS (NIST SP 800-208).",
         Usage: "code/document signing");
 
-    // ---- Key material in the repository (PQC041): Critical whatever the algorithm ----
+    // ---- Key material in the repository (PQC041): Critical unless the key's algorithm is known to be quantum-safe ----
 
     public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
         "Private key committed to the repository: anyone with a copy can sign or decrypt as its owner. " +
@@ -204,7 +204,7 @@ public static partial class Catalog
             ["PQC020"] = ("Data Protection key ring encrypted with RSA",
                 "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls.", "high"),
             ["PQC030"] = ("TLS version without hybrid key exchange",
-                "TLS versions pinned in code: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
+                "TLS versions pinned in code or in Kestrel JSON configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
             ["PQC031"] = ("Quantum-vulnerable SSH key type",
                 "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
             ["PQC032"] = ("CMS/PKCS#7 signing",
@@ -212,7 +212,7 @@ public static partial class Catalog
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
                 "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA.", "high"),
             ["PQC041"] = ("Private key in the repository",
-                "Private key material committed to the repository: a PEM private key block or a PKCS#12 file.", "high"),
+                "Private key material committed to the repository: a PEM private key block, a DER PKCS#8 key in a .key file, an OpenSSH private key or a PKCS#12 file.", "high"),
             ["PQC050"] = ("AES key below 256 bits",
                 "An explicit AES key size below 256 bits. Not quantum-vulnerable, but CNSA 2.0 requires AES-256.", "high"),
             ["PQC051"] = ("SHA-1 or SHA-256",
@@ -241,21 +241,48 @@ public static partial class Catalog
     public static readonly IReadOnlySet<string> CertificatePemLabels =
         new HashSet<string>(StringComparer.Ordinal) { "CERTIFICATE", "X509 CERTIFICATE" };
 
-    /// <summary>PEM labels of private keys and the format each one names; any other "... PRIVATE KEY" label counts too.</summary>
-    public static readonly IReadOnlyDictionary<string, string> PrivateKeyPemLabels = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["PRIVATE KEY"] = "PKCS#8",
-        ["ENCRYPTED PRIVATE KEY"] = "encrypted PKCS#8",
-        ["RSA PRIVATE KEY"] = "RSA PKCS#1",
-        ["EC PRIVATE KEY"] = "EC SEC1",
-        ["DSA PRIVATE KEY"] = "DSA",
-        ["OPENSSH PRIVATE KEY"] = "OpenSSH",
-    };
+    /// <summary>
+    /// PEM labels of private keys: the format each one names and, where the label itself says so, the algorithm.
+    /// "PRIVATE KEY" (PKCS#8) and "OPENSSH PRIVATE KEY" name their algorithm inside; "ENCRYPTED PRIVATE KEY" hides it.
+    /// Any other "... PRIVATE KEY" label counts too.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Format, AlgorithmFamily? Family)> PrivateKeyPemLabels =
+        new Dictionary<string, (string, AlgorithmFamily?)>(StringComparer.Ordinal)
+        {
+            ["PRIVATE KEY"] = ("PKCS#8", null),
+            ["ENCRYPTED PRIVATE KEY"] = ("encrypted PKCS#8", null),
+            ["RSA PRIVATE KEY"] = ("RSA PKCS#1", Rsa),
+            ["EC PRIVATE KEY"] = ("EC SEC1", Ecdsa),
+            ["DSA PRIVATE KEY"] = ("DSA", Dsa),
+            ["OPENSSH PRIVATE KEY"] = ("OpenSSH", null),
+        };
+
+    public const string Pkcs8Label = "PRIVATE KEY";
+    public const string OpenSshLabel = "OPENSSH PRIVATE KEY";
 
     [GeneratedRegex("^-----BEGIN (?<label>[A-Z0-9 ]*PRIVATE KEY)-----", RegexOptions.Multiline)]
     public static partial Regex PrivateKeyPemRegex();
 
-    /// <summary>SubjectPublicKeyInfo algorithm OIDs. EC keys take their curve from the parameters (see CurveOids).</summary>
+    /// <summary>
+    /// Files that hold a private key and nothing else: *.key, and OpenSSH's default private key names. A .key file
+    /// is reported only if it has a PEM private key label or parses as DER PKCS#8 (it may be a Keynote file).
+    /// </summary>
+    public static readonly IReadOnlySet<string> KeyFileExtensions =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".key" };
+
+    public static readonly IReadOnlySet<string> SshPrivateKeyFileNames =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519" };
+
+    /// <summary>The start of an openssh-key-v1 private key (OpenSSH PROTOCOL.key): "openssh-key-v1" and a NUL byte.</summary>
+    public static ReadOnlySpan<byte> OpenSshKeyMagic => "openssh-key-v1\0"u8;
+
+    /// <summary>A committed private key is Critical unless its algorithm is known to be quantum-safe (then inventory, like PQC100-103).</summary>
+    public static Severity PrivateKeySeverity(KeyAlgorithm? algorithm) =>
+        algorithm is { Family.Status: not QuantumStatus.Vulnerable } ? Severity.Info : Severity.Critical;
+
+    /// <summary>
+    /// SubjectPublicKeyInfo and PKCS#8 AlgorithmIdentifier OIDs. EC keys take their curve from the parameters (see CurveOids).
+    /// </summary>
     public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string? Parameter)> PublicKeyOids =
         new Dictionary<string, (AlgorithmFamily, string?)>(StringComparer.Ordinal)
         {
@@ -337,9 +364,36 @@ public static partial class Catalog
         ["System.Net.Security.SslClientAuthenticationOptions"] = "EnabledSslProtocols",
         ["System.Net.Http.HttpClientHandler"] = "SslProtocols",
         ["Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions"] = "SslProtocols",
+        ["System.Net.ServicePointManager"] = "SecurityProtocol",
     };
 
-    public const string SslProtocolsType = "System.Security.Authentication.SslProtocols";
+    /// <summary>Notes on what a TLS setting applies to, by declaring type.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TlsSettingNotes = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // .NET Framework: HttpWebRequest (and so WebClient and HttpClientHandler) and FtpWebRequest read it.
+        // .NET Core / .NET 5+: HttpWebRequest passes it to its HttpClient, FtpWebRequest to its SslStream;
+        // SocketsHttpHandler, HttpClient and SslStream do not read it (SYSLIB0014).
+        ["System.Net.ServicePointManager"] =
+            "on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; " +
+            "on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest",
+    };
+
+    /// <summary>
+    /// The enums that list TLS versions, decoded from their constant values: SslProtocols, and SecurityProtocolType for
+    /// ServicePointManager. Both name the versions alike (Ssl3, Tls, Tls11, Tls12, Tls13).
+    /// </summary>
+    public static readonly IReadOnlySet<string> TlsProtocolTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "System.Security.Authentication.SslProtocols",
+        "System.Net.SecurityProtocolType",
+    };
+
+    /// <summary>The same enums by their names, for code that does not resolve.</summary>
+    public static readonly IReadOnlySet<string> TlsProtocolTypeNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "SslProtocols",
+        "SecurityProtocolType",
+    };
 
     /// <summary>
     /// SslProtocols members PQC030 reports. TLS 1.2 is reported only when TLS 1.3 is not also enabled:
@@ -362,6 +416,37 @@ public static partial class Catalog
     {
         ["Default"] = ["Ssl3", "Tls"],
     };
+
+    /// <summary>
+    /// The TLS versions PQC030 reports for the SslProtocols members a setting enables, in TlsVersions order.
+    /// TLS 1.2 only when TLS 1.3 is not enabled too, and never when the versions are added to unknown defaults (|=).
+    /// </summary>
+    public static IEnumerable<(string Name, TlsVersion Version)> ReportedTlsVersions(IReadOnlySet<string> enabled, bool addsToDefaults)
+    {
+        foreach (var (name, version) in TlsVersions)
+        {
+            if (!enabled.Contains(name)) continue;
+            if (name == TlsVersionWithoutPqc && (addsToDefaults || enabled.Contains(TlsVersionWithPqc))) continue;
+            yield return (name, version);
+        }
+    }
+
+    /// <summary>SslProtocols member names as configuration may spell them (Kestrel parses them case-insensitively).</summary>
+    public static readonly IReadOnlyDictionary<string, string> SslProtocolsNames =
+        new[] { "None", "Ssl2", "Ssl3", "Tls", "Tls11", "Tls12", "Tls13", "Default" }
+            .ToDictionary(n => n, n => n, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Configuration paths Kestrel reads SslProtocols from ("*" is an endpoint or SNI host name), matched
+    /// case-insensitively like configuration keys. Kestrel reads only array elements there; a string is ignored.
+    /// Verified in aspnetcore src/Servers/Kestrel/Core/src/Internal/ConfigurationReader.cs (ParseSslProcotols).
+    /// </summary>
+    public static readonly IReadOnlyList<string[]> KestrelSslProtocolsPaths =
+    [
+        ["Kestrel", "EndpointDefaults", "SslProtocols"],
+        ["Kestrel", "Endpoints", "*", "SslProtocols"],
+        ["Kestrel", "Endpoints", "*", "Sni", "*", "SslProtocols"],
+    ];
 
     // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
 
@@ -518,6 +603,52 @@ public static partial class Catalog
         if (m.Success) return $"SLH-DSA-{m.Groups["h"].Value.ToUpperInvariant()}-{m.Groups["n"].Value}{m.Groups["v"].Value}";
         return null;
     }
+
+    /// <summary>
+    /// Names and OIDs of the NIST curves as ECCurve.CreateFromFriendlyName, CreateFromValue and CreateFromOid accept
+    /// them (Windows CNG, SEC 2 and ANSI X9.62 names), case-insensitively.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> CurveAliases = new (string Curve, string[] Names)[]
+    {
+        ("P-256", ["nistP256", "ECDSA_P256", "ECDH_P256", "secp256r1", "prime256v1", "1.2.840.10045.3.1.7"]),
+        ("P-384", ["nistP384", "ECDSA_P384", "ECDH_P384", "secp384r1", "1.3.132.0.34"]),
+        ("P-521", ["nistP521", "ECDSA_P521", "ECDH_P521", "secp521r1", "1.3.132.0.35"]),
+    }
+    .SelectMany(c => c.Names.Select(name => (Name: name, c.Curve)))
+    .ToDictionary(a => a.Name, a => a.Curve, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The curve a name or OID string selects: a NIST curve by any of its aliases, another curve with a known OID by
+    /// its name (brainpoolP384r1), any other curve by the string as written; null for an empty string.
+    /// </summary>
+    public static string? CurveFromName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return null;
+        return CurveAliases.GetValueOrDefault(name) ?? CurveOids.GetValueOrDefault(name) ?? name;
+    }
+
+    /// <summary>ECDsa / ECDiffieHellman KeySize values and the NIST curve each one selects.</summary>
+    public static readonly IReadOnlyDictionary<int, string> EcKeySizeCurves = new Dictionary<int, string>
+    {
+        [256] = "P-256",
+        [384] = "P-384",
+        [521] = "P-521",
+    };
+
+    /// <summary>The parameter a KeySize value sets: the modulus for RSA and DSA, the curve for ECDSA and ECDH; null otherwise.</summary>
+    public static string? ParameterFromKeySize(AlgorithmFamily family, int bits)
+    {
+        if (family == Rsa || family == Dsa) return bits >= 512 ? bits.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+        if (HasCurve(family)) return EcKeySizeCurves.GetValueOrDefault(bits);
+        return null;
+    }
+
+    /// <summary>Families whose keys are on an elliptic curve given as an ECCurve.</summary>
+    public static bool HasCurve(AlgorithmFamily family) => family == Ecdsa || family == Ecdh;
+
+    /// <summary>Families whose key size or curve can be set through KeySize after the key is created.</summary>
+    public static bool HasKeySize(AlgorithmFamily family) => family == Rsa || family == Dsa || HasCurve(family);
 
     /// <summary>CycloneDX cryptoFunction from a method name.</summary>
     public static string FunctionFromMethod(string name)

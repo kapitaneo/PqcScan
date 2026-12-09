@@ -124,6 +124,15 @@ public sealed class Scanner(ScanOptions options)
                     };
                 }
             }
+
+            // PQC030: Kestrel SslProtocols, read as JSON (a separate pass: it needs the property path).
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(file); }
+            catch (IOException) { continue; }
+            foreach (var finding in TlsConfigScanner.Scan(Relative(root, file), bytes))
+            {
+                yield return finding;
+            }
         }
     }
 
@@ -251,12 +260,14 @@ public sealed class Scanner(ScanOptions options)
                         ? Catalog.FunctionFor(family, method.Name)
                         : "other"; // e.g. X509Certificate2.GetRSAPrivateKey(): obtains a key
                     // Key size / parameter set: fixed by the type (SHA256), else from the arguments (RSA.Create(2048)),
-                    // else from where the receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)).
+                    // else from where the receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)),
+                    // else from a KeySize set later on the variable this call initializes (rsa = RSA.Create(); rsa.KeySize = 1024).
                     string? parameter = match.Parameter
                         ?? ParameterFrom(model, family, node.ArgumentList, 0)
                         ?? (node.Expression is MemberAccessExpressionSyntax receiverAccess
                             ? ParameterFromVariable(model, family, receiverAccess.Expression, 0)
-                            : null);
+                            : null)
+                        ?? KeySizeOfInitialized(family, node);
                     Add(family, parameter, function, node, $"{method.ContainingType.Name}.{method.Name}");
                 }
             }
@@ -290,8 +301,11 @@ public sealed class Scanner(ScanOptions options)
             {
                 if (Match(type) is { } bcl)
                 {
-                    Add(bcl.Family, bcl.Parameter ?? ParameterFrom(bcl.Family, node.ArgumentList),
-                        Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
+                    string? parameter = bcl.Parameter
+                        ?? ParameterFrom(bcl.Family, node.ArgumentList)
+                        ?? KeySizeFromInitializer(model, bcl.Family, node.Initializer)
+                        ?? KeySizeOfInitialized(bcl.Family, node);
+                    Add(bcl.Family, parameter, Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
                 }
                 else if (IsInNamespace(type, Catalog.PkcsNamespace) && Catalog.CmsCreations.TryGetValue(type.Name, out string? cmsFunction))
                 {
@@ -394,14 +408,12 @@ public sealed class Scanner(ScanOptions options)
                 && AssignedMemberName(node.Left) is { } member
                 && TlsSetting(node.Left, member) is { } setting)
             {
-                var enabled = TlsProtocolNames(node.Right);
-                foreach (var (name, version) in Catalog.TlsVersions)
+                // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
+                foreach (var (_, version) in Catalog.ReportedTlsVersions(TlsProtocolNames(node.Right), addsToDefaults: orAssignment))
                 {
-                    if (!enabled.Contains(name)) continue;
-                    // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
-                    if (name == Catalog.TlsVersionWithoutPqc && (orAssignment || enabled.Contains(Catalog.TlsVersionWithPqc))) continue;
-                    Add(Catalog.Tls, version.Name, "other", node, setting, severity: version.Severity,
-                        kind: AssetKind.Protocol, notes: version.Note is { } note ? [note] : []);
+                    string[] notes = new[] { version.Note, setting.Note }.OfType<string>().ToArray();
+                    Add(Catalog.Tls, version.Name, "other", node, setting.Name, severity: version.Severity,
+                        kind: AssetKind.Protocol, notes: notes);
                 }
             }
 
@@ -428,33 +440,38 @@ public sealed class Scanner(ScanOptions options)
         // ---- helpers ----
 
         /// <summary>
-        /// "Type.Property" if the assigned property sets TLS versions (Catalog.TlsProtocolSettings); by property
-        /// name alone when it does not resolve, e.g. Kestrel options without the ASP.NET Core shared framework.
+        /// "Type.Property" if the assigned property sets TLS versions (Catalog.TlsProtocolSettings), with the setting's
+        /// note (Catalog.TlsSettingNotes); by property name alone when it does not resolve, e.g. Kestrel options without
+        /// the ASP.NET Core shared framework, with a note only when a single setting has that name.
         /// </summary>
-        private string? TlsSetting(ExpressionSyntax left, string member)
+        private (string Name, string? Note)? TlsSetting(ExpressionSyntax left, string member)
         {
             if (Resolve(left) is { } symbol)
             {
                 if (symbol is not IPropertySymbol property) return null;
                 for (var type = property.ContainingType; type is not null; type = type.BaseType)
                 {
-                    if (Catalog.TlsProtocolSettings.TryGetValue(type.ToDisplayString(), out string? name) && name == member)
-                        return $"{type.Name}.{member}";
+                    string typeName = type.ToDisplayString();
+                    if (Catalog.TlsProtocolSettings.TryGetValue(typeName, out string? name) && name == member)
+                        return ($"{type.Name}.{member}", Catalog.TlsSettingNotes.GetValueOrDefault(typeName));
                 }
                 return null;
             }
-            return Catalog.TlsProtocolSettings.Values.Contains(member) ? member : null;
+            var types = Catalog.TlsProtocolSettings.Where(s => s.Value == member).Select(s => s.Key).ToList();
+            if (types.Count == 0) return null;
+            return (member, types.Count == 1 ? Catalog.TlsSettingNotes.GetValueOrDefault(types[0]) : null);
         }
 
         /// <summary>
-        /// SslProtocols members an expression enables: from its constant value when it resolves
-        /// (SslProtocols.Tls12 | SslProtocols.Tls13), else from the SslProtocols.X names in it.
+        /// SslProtocols or SecurityProtocolType members an expression enables: from its constant value when it resolves
+        /// (SslProtocols.Tls12 | SslProtocols.Tls13, (SecurityProtocolType)3072), else from the SslProtocols.X and
+        /// SecurityProtocolType.X names in it.
         /// </summary>
         private HashSet<string> TlsProtocolNames(ExpressionSyntax expression)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
             if (model.GetTypeInfo(expression).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } type
-                && type.ToDisplayString() == Catalog.SslProtocolsType
+                && Catalog.TlsProtocolTypes.Contains(type.ToDisplayString())
                 && model.GetConstantValue(expression) is { HasValue: true, Value: { } value })
             {
                 long enabled = Convert.ToInt64(value);
@@ -480,7 +497,7 @@ public sealed class Scanner(ScanOptions options)
                     MemberAccessExpressionSyntax qualified => qualified.Name.Identifier.ValueText,
                     _ => null,
                 };
-                if (owner != "SslProtocols") continue;
+                if (owner is null || !Catalog.TlsProtocolTypeNames.Contains(owner)) continue;
                 string member = access.Name.Identifier.ValueText;
                 if (Catalog.TlsCombinedNames.TryGetValue(member, out var parts)) names.UnionWith(parts);
                 else names.Add(member);
@@ -567,6 +584,14 @@ public sealed class Scanner(ScanOptions options)
             if (arguments is null) return null;
             foreach (var argument in arguments.Arguments)
             {
+                if (Catalog.HasCurve(family))
+                {
+                    foreach (var call in argument.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+                    {
+                        if (CurveFromCreate(semantic, call) is { } curve) return curve;
+                    }
+                }
+
                 if (family == Catalog.Rsa || family == Catalog.Dsa)
                 {
                     var constant = semantic.GetConstantValue(argument.Expression);
@@ -585,7 +610,10 @@ public sealed class Scanner(ScanOptions options)
             return null;
         }
 
-        /// <summary>Follows a local, field or property back to its initializer and reads the parameter there.</summary>
+        /// <summary>
+        /// Follows a local, field or property back to its initializer and reads the parameter there (arguments, or
+        /// KeySize in an object initializer); else from a KeySize assigned to it later.
+        /// </summary>
         private static string? ParameterFromVariable(SemanticModel semantic, AlgorithmFamily family, ExpressionSyntax expression, int depth)
         {
             if (depth > 2) return null;
@@ -602,20 +630,166 @@ public sealed class Scanner(ScanOptions options)
                 };
                 if (initializer is null) continue;
 
-                var declaringModel = initializer.SyntaxTree == semantic.SyntaxTree
-                    ? semantic
-                    : semantic.Compilation.GetSemanticModel(initializer.SyntaxTree, ignoreAccessibility: true);
-
+                var declaringModel = ModelFor(semantic, initializer.SyntaxTree);
                 var arguments = initializer switch
                 {
                     InvocationExpressionSyntax invocation => invocation.ArgumentList,
                     BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
                     _ => null,
                 };
-                string? parameter = ParameterFrom(declaringModel, family, arguments, depth + 1);
+                string? parameter = (Catalog.HasCurve(family) ? CurveFromCreate(declaringModel, initializer) : null)
+                    ?? ParameterFrom(declaringModel, family, arguments, depth + 1)
+                    ?? (initializer is BaseObjectCreationExpressionSyntax created
+                        ? KeySizeFromInitializer(declaringModel, family, created.Initializer)
+                        : null);
                 if (parameter is not null) return parameter;
             }
+            return KeySizeAssigned(semantic, symbol, family);
+        }
+
+        /// <summary>
+        /// The curve ECCurve.CreateFromFriendlyName, CreateFromValue or CreateFromOid selects with a constant string:
+        /// a NIST curve by any of its names or OIDs (nistP384, ECDSA_P384, secp384r1, 1.3.132.0.34 → P-384), another
+        /// curve by its name. CreateFromOid takes new Oid("..."), Oid.FromFriendlyName("...", group) or
+        /// Oid.FromOidValue("...", group). A name that is not a constant (read from configuration): null.
+        /// </summary>
+        private static string? CurveFromCreate(SemanticModel semantic, ExpressionSyntax expression)
+        {
+            if (expression is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } invocation
+                || access.Name.Identifier.ValueText is not ("CreateFromFriendlyName" or "CreateFromValue" or "CreateFromOid")
+                || invocation.ArgumentList.Arguments.Count == 0
+                || !IsMemberOf(semantic, invocation, "ECCurve"))
+            {
+                return null;
+            }
+
+            ExpressionSyntax? name = invocation.ArgumentList.Arguments[0].Expression;
+            if (access.Name.Identifier.ValueText == "CreateFromOid") name = OidName(semantic, name);
+            return name is not null && semantic.GetConstantValue(name) is { HasValue: true, Value: string value }
+                ? Catalog.CurveFromName(value)
+                : null;
+        }
+
+        /// <summary>The string an Oid is made from: new Oid("1.3.132.0.34"), Oid.FromFriendlyName("nistP384", group), Oid.FromOidValue(...).</summary>
+        private static ExpressionSyntax? OidName(SemanticModel semantic, ExpressionSyntax oid) => oid switch
+        {
+            BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [var value, ..] }
+                when IsMemberOf(semantic, oid, "Oid") => value.Expression,
+            InvocationExpressionSyntax
+            {
+                Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "FromFriendlyName" or "FromOidValue" },
+                ArgumentList.Arguments: [var value, ..],
+            } when IsMemberOf(semantic, oid, "Oid") => value.Expression,
+            _ => null,
+        };
+
+        /// <summary>
+        /// True if a call or creation is a member of the named System.Security.Cryptography type, or, when it does not
+        /// resolve (the crypto namespace is not imported or referenced), if it is written with that type's name.
+        /// </summary>
+        private static bool IsMemberOf(SemanticModel semantic, ExpressionSyntax call, string typeName)
+        {
+            var info = semantic.GetSymbolInfo(call);
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is { } symbol)
+            {
+                return symbol.ContainingType is { } type && type.Name == typeName && IsCryptoType(type);
+            }
+            var written = call switch
+            {
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
+                ObjectCreationExpressionSyntax creation => creation.Type,
+                _ => null,
+            };
+            return written switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                _ => null,
+            } == typeName;
+        }
+
+        private static SemanticModel ModelFor(SemanticModel semantic, SyntaxTree tree) =>
+            tree == semantic.SyntaxTree ? semantic : semantic.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+
+        /// <summary>KeySize in an object initializer: new RSACng { KeySize = 1024 }, new DSACryptoServiceProvider { KeySize = 1024 }.</summary>
+        private static string? KeySizeFromInitializer(SemanticModel semantic, AlgorithmFamily family, InitializerExpressionSyntax? initializer)
+        {
+            if (initializer is null || !Catalog.HasKeySize(family)) return null;
+            foreach (var assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+            {
+                if (AssignedMemberName(assignment.Left) == "KeySize" && assignment.Left is IdentifierNameSyntax
+                    && semantic.GetConstantValue(assignment.Right) is { HasValue: true, Value: int bits })
+                {
+                    return Catalog.ParameterFromKeySize(family, bits);
+                }
+            }
             return null;
+        }
+
+        /// <summary>
+        /// The size set later on the local, field or property a creation initializes or is assigned to:
+        /// using RSA rsa = RSA.Create(); rsa.KeySize = 1024;
+        /// </summary>
+        private string? KeySizeOfInitialized(AlgorithmFamily family, ExpressionSyntax creation)
+        {
+            if (!Catalog.HasKeySize(family)) return null;
+            ISymbol? target = creation.Parent switch
+            {
+                EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax variable } => model.GetDeclaredSymbol(variable),
+                EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => model.GetDeclaredSymbol(property),
+                AssignmentExpressionSyntax assignment when assignment.Right == creation => Resolve(assignment.Left),
+                _ => null,
+            };
+            return target is ILocalSymbol or IFieldSymbol or IPropertySymbol ? KeySizeAssigned(model, target, family) : null;
+        }
+
+        /// <summary>
+        /// The parameter set by `x.KeySize = constant` on the same local, field or property (compared as symbols).
+        /// A local is searched for in the member that declares it (the whole file for top-level statements, where each
+        /// statement is a member of its own); a field or property in every declaration of its type, partial ones in
+        /// other files included, since the size is often set in a constructor. Several different sizes: unknown.
+        /// </summary>
+        private static string? KeySizeAssigned(SemanticModel semantic, ISymbol symbol, AlgorithmFamily family)
+        {
+            if (!Catalog.HasKeySize(family)) return null;
+            var type = symbol switch
+            {
+                ILocalSymbol local => local.Type,
+                IFieldSymbol field => field.Type,
+                IPropertySymbol property => property.Type,
+                _ => null,
+            };
+            if (Match(type)?.Family != family) return null; // only an RSA, DSA, ECDsa or ECDiffieHellman variable
+
+            IEnumerable<SyntaxNode> scopes = symbol is ILocalSymbol
+                ? symbol.DeclaringSyntaxReferences.Select(r => LocalScope(r.GetSyntax()))
+                : symbol.ContainingType.DeclaringSyntaxReferences.Select(r => r.GetSyntax());
+
+            var sizes = new HashSet<int>();
+            foreach (var scope in scopes)
+            {
+                var scopeModel = ModelFor(semantic, scope.SyntaxTree);
+                foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                {
+                    if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                        && assignment.Left is MemberAccessExpressionSyntax access
+                        && AssignedMemberName(access) == "KeySize"
+                        && SymbolEqualityComparer.Default.Equals(scopeModel.GetSymbolInfo(access.Expression).Symbol, symbol)
+                        && scopeModel.GetConstantValue(assignment.Right) is { HasValue: true, Value: int bits })
+                    {
+                        sizes.Add(bits);
+                    }
+                }
+            }
+            return sizes.Count == 1 ? Catalog.ParameterFromKeySize(family, sizes.Single()) : null;
+        }
+
+        /// <summary>Where a local can be used: the member that declares it, or the whole file for a top-level statement.</summary>
+        private static SyntaxNode LocalScope(SyntaxNode declaration)
+        {
+            var member = declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>();
+            return member is null or GlobalStatementSyntax ? declaration.SyntaxTree.GetRoot() : member;
         }
 
         private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol,

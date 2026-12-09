@@ -2,7 +2,7 @@ using static PqcScan.Tests.TestSupport;
 
 namespace PqcScan.Tests;
 
-/// <summary>Key sizes and curves read from code: KeySize set after the key is created.</summary>
+/// <summary>Key sizes and curves read from code: KeySize set after the key is created, and ECCurve.CreateFrom* curves.</summary>
 public class ParameterTests
 {
     private const string Usings = "using System.Security.Cryptography;\n";
@@ -134,5 +134,74 @@ public class ParameterTests
             }
             """);
         Assert.Equal(["RSA", "RSA", "RSA", "RSA-1024", "ECDSA", "RSA-3072"], findings.Select(f => f.AssetName));
+    }
+
+    // ---- Curves from ECCurve.CreateFrom* (PQC002, PQC003) ----
+
+    [Theory]
+    [InlineData("""ECCurve.CreateFromFriendlyName("nistP384")""", "ECDSA P-384")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("ECDSA_P384")""", "ECDSA P-384")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("secp384r1")""", "ECDSA P-384")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("SECP521R1")""", "ECDSA P-521")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("prime256v1")""", "ECDSA P-256")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("ECDH_P256")""", "ECDSA P-256")]
+    [InlineData("""ECCurve.CreateFromValue("1.2.840.10045.3.1.7")""", "ECDSA P-256")]
+    [InlineData("""ECCurve.CreateFromOid(new Oid("1.3.132.0.35"))""", "ECDSA P-521")]
+    [InlineData("""ECCurve.CreateFromOid(new Oid("secp256r1"))""", "ECDSA P-256")]
+    [InlineData("""ECCurve.CreateFromOid(Oid.FromFriendlyName("ECDSA_P256", OidGroup.All))""", "ECDSA P-256")]
+    [InlineData("""ECCurve.CreateFromOid(Oid.FromOidValue("1.3.132.0.34", OidGroup.PublicKeyAlgorithm))""", "ECDSA P-384")]
+    [InlineData("""ECCurve.CreateFromFriendlyName("brainpoolP256r1")""", "ECDSA brainpoolP256r1")]
+    [InlineData("""ECCurve.CreateFromValue("1.3.36.3.3.2.8.1.1.11")""", "ECDSA brainpoolP384r1")]
+    public void Curve_from_ECCurve_CreateFrom(string curve, string asset)
+    {
+        var f = Assert.Single(ScanCode(Usings + $"class C {{ ECDsa M() => ECDsa.Create({curve}); }}"));
+        Assert.Equal(asset, f.AssetName);
+    }
+
+    [Fact]
+    public void Curve_through_a_variable_or_constant_and_for_ecdh()
+    {
+        var findings = ScanCode(Usings + """
+            class C
+            {
+                byte[] M(ECDiffieHellmanPublicKey peer)
+                {
+                    var curve = ECCurve.CreateFromFriendlyName("ECDH_P384");
+                    using var ecdh = ECDiffieHellman.Create(curve);
+                    return ecdh.DeriveKeyMaterial(peer);
+                }
+                ECDsa N() { ECCurve c = ECCurve.CreateFromValue("1.3.132.0.35"); return new ECDsaCng(c); }
+                const string Name = "secp256r1";
+                ECDsa O() => ECDsa.Create(ECCurve.CreateFromFriendlyName(Name));
+            }
+            """);
+        Assert.Equal([("ECDH P-384", 7), ("ECDH P-384", 8), ("ECDSA P-521", 10), ("ECDSA P-256", 12)], Assets(findings));
+    }
+
+    [Fact]
+    public void Curve_by_name_when_the_crypto_namespace_does_not_resolve()
+    {
+        var f = Assert.Single(ScanCode("""class C { object M() => ECDsa.Create(ECCurve.CreateFromFriendlyName("secp384r1")); }"""));
+        Assert.Equal("ECDSA P-384", f.AssetName);
+    }
+
+    [Fact]
+    public void Curve_name_that_is_not_a_constant_stays_unknown()
+    {
+        var findings = ScanCode(Usings + """
+            namespace MyApp
+            {
+                static class ECCurveNames { public static ECCurve CreateFromFriendlyName(string name) => ECCurve.NamedCurves.nistP256; }
+                class C
+                {
+                    string CurveName { get; set; } = "nistP384";       // from configuration: not a constant
+                    ECDsa M(string name) => ECDsa.Create(ECCurve.CreateFromFriendlyName(name));
+                    ECDsa N() => ECDsa.Create(ECCurve.CreateFromFriendlyName(CurveName));
+                    ECDsa O() => ECDsa.Create(ECCurve.CreateFromOid(new Oid(CurveName)));
+                    ECDsa P() => ECDsa.Create(ECCurveNames.CreateFromFriendlyName("nistP384")); // not ECCurve
+                }
+            }
+            """);
+        Assert.Equal(["ECDSA", "ECDSA", "ECDSA", "ECDSA"], findings.Select(f => f.AssetName));
     }
 }

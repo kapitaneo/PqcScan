@@ -578,6 +578,14 @@ public sealed class Scanner(ScanOptions options)
             if (arguments is null) return null;
             foreach (var argument in arguments.Arguments)
             {
+                if (Catalog.HasCurve(family))
+                {
+                    foreach (var call in argument.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+                    {
+                        if (CurveFromCreate(semantic, call) is { } curve) return curve;
+                    }
+                }
+
                 if (family == Catalog.Rsa || family == Catalog.Dsa)
                 {
                     var constant = semantic.GetConstantValue(argument.Expression);
@@ -623,13 +631,76 @@ public sealed class Scanner(ScanOptions options)
                     BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
                     _ => null,
                 };
-                string? parameter = ParameterFrom(declaringModel, family, arguments, depth + 1)
+                string? parameter = (Catalog.HasCurve(family) ? CurveFromCreate(declaringModel, initializer) : null)
+                    ?? ParameterFrom(declaringModel, family, arguments, depth + 1)
                     ?? (initializer is BaseObjectCreationExpressionSyntax created
                         ? KeySizeFromInitializer(declaringModel, family, created.Initializer)
                         : null);
                 if (parameter is not null) return parameter;
             }
             return KeySizeAssigned(semantic, symbol, family);
+        }
+
+        /// <summary>
+        /// The curve ECCurve.CreateFromFriendlyName, CreateFromValue or CreateFromOid selects with a constant string:
+        /// a NIST curve by any of its names or OIDs (nistP384, ECDSA_P384, secp384r1, 1.3.132.0.34 → P-384), another
+        /// curve by its name. CreateFromOid takes new Oid("..."), Oid.FromFriendlyName("...", group) or
+        /// Oid.FromOidValue("...", group). A name that is not a constant (read from configuration): null.
+        /// </summary>
+        private static string? CurveFromCreate(SemanticModel semantic, ExpressionSyntax expression)
+        {
+            if (expression is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } invocation
+                || access.Name.Identifier.ValueText is not ("CreateFromFriendlyName" or "CreateFromValue" or "CreateFromOid")
+                || invocation.ArgumentList.Arguments.Count == 0
+                || !IsMemberOf(semantic, invocation, "ECCurve"))
+            {
+                return null;
+            }
+
+            ExpressionSyntax? name = invocation.ArgumentList.Arguments[0].Expression;
+            if (access.Name.Identifier.ValueText == "CreateFromOid") name = OidName(semantic, name);
+            return name is not null && semantic.GetConstantValue(name) is { HasValue: true, Value: string value }
+                ? Catalog.CurveFromName(value)
+                : null;
+        }
+
+        /// <summary>The string an Oid is made from: new Oid("1.3.132.0.34"), Oid.FromFriendlyName("nistP384", group), Oid.FromOidValue(...).</summary>
+        private static ExpressionSyntax? OidName(SemanticModel semantic, ExpressionSyntax oid) => oid switch
+        {
+            BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [var value, ..] }
+                when IsMemberOf(semantic, oid, "Oid") => value.Expression,
+            InvocationExpressionSyntax
+            {
+                Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "FromFriendlyName" or "FromOidValue" },
+                ArgumentList.Arguments: [var value, ..],
+            } when IsMemberOf(semantic, oid, "Oid") => value.Expression,
+            _ => null,
+        };
+
+        /// <summary>
+        /// True if a call or creation is a member of the named System.Security.Cryptography type, or, when it does not
+        /// resolve (the crypto namespace is not imported or referenced), if it is written with that type's name.
+        /// </summary>
+        private static bool IsMemberOf(SemanticModel semantic, ExpressionSyntax call, string typeName)
+        {
+            var info = semantic.GetSymbolInfo(call);
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is { } symbol)
+            {
+                return symbol.ContainingType is { } type && type.Name == typeName && IsCryptoType(type);
+            }
+            var written = call switch
+            {
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
+                ObjectCreationExpressionSyntax creation => creation.Type,
+                _ => null,
+            };
+            return written switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                _ => null,
+            } == typeName;
         }
 
         private static SemanticModel ModelFor(SemanticModel semantic, SyntaxTree tree) =>

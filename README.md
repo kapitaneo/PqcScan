@@ -92,6 +92,11 @@ Key sizes, curves and parameter sets are read from code where possible: `RSA.Cre
 afterwards: `rsa.KeySize = 1024` in the same method, `_rsa.KeySize = 3072` in a constructor or any
 member of the class, or `new RSACng { KeySize = 1024 }`. For ECDSA and ECDH, `KeySize` 256, 384 or
 521 means P-256, P-384 or P-521. If a key is given several different sizes, its size stays unknown.
+Curves given by name or OID are read too, when the string is a constant:
+`ECCurve.CreateFromFriendlyName("secp384r1")`, `ECCurve.CreateFromValue("1.3.132.0.34")`, or
+`ECCurve.CreateFromOid(...)` with `new Oid(...)`, `Oid.FromFriendlyName(...)` or `Oid.FromOidValue(...)`.
+The CNG, SEC 2 and X9.62 names and the OIDs of the NIST curves (`ECDSA_P384`, `secp384r1`,
+`prime256v1`, …) all map to P-256, P-384 or P-521, in any case; other curves keep their name.
 
 ## Profiles
 

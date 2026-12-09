@@ -247,6 +247,75 @@
       "columnKind": "utf16CodeUnits",
       "results": [
         {
+          "ruleId": "PQC002",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "ECDSA P-256 \u00B7 keygen (ECDsa.Create)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Curves.cs"
+                },
+                "region": {
+                  "startLine": 8,
+                  "startColumn": 33,
+                  "endLine": 8,
+                  "endColumn": 90
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC003",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "ECDH P-384 \u00B7 keygen (ECDiffieHellman.Create)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Curves.cs"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 26,
+                  "endLine": 13,
+                  "endColumn": 55
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC003",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "ECDH P-384 \u00B7 keyderive (ECDiffieHellman.DeriveKeyMaterial)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/Curves.cs"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 16,
+                  "endLine": 14,
+                  "endColumn": 44
+                }
+              }
+            }
+          ]
+        },
+        {
           "ruleId": "PQC020",
           "ruleIndex": 6,
           "level": "error",

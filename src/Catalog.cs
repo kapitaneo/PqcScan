@@ -577,6 +577,30 @@ public static partial class Catalog
         return null;
     }
 
+    /// <summary>
+    /// Names and OIDs of the NIST curves as ECCurve.CreateFromFriendlyName, CreateFromValue and CreateFromOid accept
+    /// them (Windows CNG, SEC 2 and ANSI X9.62 names), case-insensitively.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> CurveAliases = new (string Curve, string[] Names)[]
+    {
+        ("P-256", ["nistP256", "ECDSA_P256", "ECDH_P256", "secp256r1", "prime256v1", "1.2.840.10045.3.1.7"]),
+        ("P-384", ["nistP384", "ECDSA_P384", "ECDH_P384", "secp384r1", "1.3.132.0.34"]),
+        ("P-521", ["nistP521", "ECDSA_P521", "ECDH_P521", "secp521r1", "1.3.132.0.35"]),
+    }
+    .SelectMany(c => c.Names.Select(name => (Name: name, c.Curve)))
+    .ToDictionary(a => a.Name, a => a.Curve, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The curve a name or OID string selects: a NIST curve by any of its aliases, another curve with a known OID by
+    /// its name (brainpoolP384r1), any other curve by the string as written; null for an empty string.
+    /// </summary>
+    public static string? CurveFromName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return null;
+        return CurveAliases.GetValueOrDefault(name) ?? CurveOids.GetValueOrDefault(name) ?? name;
+    }
+
     /// <summary>ECDsa / ECDiffieHellman KeySize values and the NIST curve each one selects.</summary>
     public static readonly IReadOnlyDictionary<int, string> EcKeySizeCurves = new Dictionary<int, string>
     {
@@ -589,12 +613,15 @@ public static partial class Catalog
     public static string? ParameterFromKeySize(AlgorithmFamily family, int bits)
     {
         if (family == Rsa || family == Dsa) return bits >= 512 ? bits.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
-        if (family == Ecdsa || family == Ecdh) return EcKeySizeCurves.GetValueOrDefault(bits);
+        if (HasCurve(family)) return EcKeySizeCurves.GetValueOrDefault(bits);
         return null;
     }
 
+    /// <summary>Families whose keys are on an elliptic curve given as an ECCurve.</summary>
+    public static bool HasCurve(AlgorithmFamily family) => family == Ecdsa || family == Ecdh;
+
     /// <summary>Families whose key size or curve can be set through KeySize after the key is created.</summary>
-    public static bool HasKeySize(AlgorithmFamily family) => family == Rsa || family == Dsa || family == Ecdsa || family == Ecdh;
+    public static bool HasKeySize(AlgorithmFamily family) => family == Rsa || family == Dsa || HasCurve(family);
 
     /// <summary>CycloneDX cryptoFunction from a method name.</summary>
     public static string FunctionFromMethod(string name)

@@ -180,6 +180,103 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdh-p-384",
+      "name": "ECDH P-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "P-384",
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Curves.cs",
+            "line": 13,
+            "offset": 26,
+            "symbol": "ECDiffieHellman.Create",
+            "additionalContext": "PQC003 critical keygen"
+          },
+          {
+            "location": "Curves.cs",
+            "line": 14,
+            "offset": 16,
+            "symbol": "ECDiffieHellman.DeriveKeyMaterial",
+            "additionalContext": "PQC003 critical keyderive"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC003"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-KEM (FIPS 203); hybrid X25519MLKEM768 for TLS. Exposed to harvest-now-decrypt-later today."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdsa-p-256",
+      "name": "ECDSA P-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "parameterSetIdentifier": "P-256",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.2.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Curves.cs",
+            "line": 8,
+            "offset": 33,
+            "symbol": "ECDsa.Create",
+            "additionalContext": "PQC002 high keygen"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC002"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "ML-DSA (FIPS 204); Composite ML-DSA while both sides migrate."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/ecdsa-p-384",
       "name": "ECDSA P-384",
       "cryptoProperties": {

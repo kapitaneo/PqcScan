@@ -101,6 +101,13 @@
             "offset": 31,
             "symbol": "new DSACryptoServiceProvider",
             "additionalContext": "PQC004 critical keygen"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 22,
+            "offset": 31,
+            "symbol": "new DSACryptoServiceProvider",
+            "additionalContext": "PQC004 critical keygen"
           }
         ]
       },
@@ -575,6 +582,59 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa-1024",
+      "name": "RSA-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt",
+            "keygen"
+          ],
+          "parameterSetIdentifier": "1024",
+          "classicalSecurityLevel": 80,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeySizes.cs",
+            "line": 17,
+            "offset": 25,
+            "symbol": "RSA.Create",
+            "additionalContext": "PQC001 high keygen"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 19,
+            "offset": 16,
+            "symbol": "RSA.Encrypt",
+            "additionalContext": "PQC001 critical encrypt"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/rsa-2048",
       "name": "RSA-2048",
       "cryptoProperties": {
@@ -635,6 +695,59 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/rsa-3072",
+      "name": "RSA-3072",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keygen",
+            "sign"
+          ],
+          "parameterSetIdentifier": "3072",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "KeySizes.cs",
+            "line": 8,
+            "offset": 40,
+            "symbol": "RSA.Create",
+            "additionalContext": "PQC001 high keygen"
+          },
+          {
+            "location": "KeySizes.cs",
+            "line": 13,
+            "offset": 9,
+            "symbol": "RSA.SignData",
+            "additionalContext": "PQC001 high sign"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC001"
         },
         {
           "name": "pqcscan:quantumStatus",

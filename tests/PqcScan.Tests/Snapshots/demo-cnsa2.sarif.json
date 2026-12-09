@@ -515,6 +515,121 @@
           ]
         },
         {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-3072 \u00B7 keygen (RSA.Create)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeySizes.cs"
+                },
+                "region": {
+                  "startLine": 8,
+                  "startColumn": 40,
+                  "endLine": 8,
+                  "endColumn": 52
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-3072 \u00B7 sign (RSA.SignData)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeySizes.cs"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 9,
+                  "endLine": 13,
+                  "endColumn": 86
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "RSA-1024 \u00B7 keygen (RSA.Create): not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeySizes.cs"
+                },
+                "region": {
+                  "startLine": 17,
+                  "startColumn": 25,
+                  "endLine": 17,
+                  "endColumn": 37
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC001",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "RSA-1024 \u00B7 encrypt (RSA.Encrypt): not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeySizes.cs"
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 16,
+                  "endLine": 19,
+                  "endColumn": 66
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC004",
+          "ruleIndex": 3,
+          "level": "error",
+          "message": {
+            "text": "DSA-1024 \u00B7 keygen (new DSACryptoServiceProvider): not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/KeySizes.cs"
+                },
+                "region": {
+                  "startLine": 22,
+                  "startColumn": 31,
+                  "endLine": 22,
+                  "endColumn": 78
+                }
+              }
+            }
+          ]
+        },
+        {
           "ruleId": "PQC005",
           "ruleIndex": 4,
           "level": "warning",

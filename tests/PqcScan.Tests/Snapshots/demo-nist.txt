@@ -1,5 +1,5 @@
 PqcScan 0.2.0
-Scanned <root> (8 C# files, 2 JSON files, 1 certificate/key files)
+Scanned <root> (9 C# files, 2 JSON files, 1 certificate/key files)
 
 Quantum-vulnerable cryptography
   DataProtection.cs
@@ -12,6 +12,12 @@ Quantum-vulnerable cryptography
     18:27   HIGH      PQC002  ECDSA P-384 · keygen           using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
     19:16   HIGH      PQC002  ECDSA P-384 · sign             return ecdsa.SignData(data, HashAlgorithmName.SHA384);
     22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider(1024);
+  KeySizes.cs
+    8:40    HIGH      PQC001  RSA-3072 · keygen              private readonly RSA _signingKey = RSA.Create();
+    13:9    HIGH      PQC001  RSA-3072 · sign                _signingKey.SignData(data, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
+    17:25   HIGH      PQC001  RSA-1024 · keygen              using RSA rsa = RSA.Create();
+    19:16   CRITICAL  PQC001  RSA-1024 · encrypt             return rsa.Encrypt(data, RSAEncryptionPadding.OaepSHA256);
+    22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider { KeySize = 1024 };
   Legacy.cs
     7:44    HIGH      PQC005  EdDSA · sign                   public Ed25519Signer CreateSigner() => new Ed25519Signer();
   Signing.cs
@@ -57,11 +63,11 @@ Quantum-safe and hybrid (inventory)
     28:30   SAFE      PQC032  ML-DSA · sign                  cms.ComputeSignature(new CmsSigner(SubjectIdentifierType.SubjectKeyIdentifier, certificate, key));
 
 Summary
-  CRITICAL     7   key agreement / encryption: harvest-now-decrypt-later applies today
-  HIGH        16   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
+  CRITICAL     9   key agreement / encryption: harvest-now-decrypt-later applies today
+  HIGH        19   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
   MEDIUM       3   not quantum-vulnerable, but blocks the PQC migration
   SAFE         5   already quantum-safe or hybrid
-  By algorithm: RSA ×4, RSA-2048 ×4, TLS 1.2 ×3, CMS signature ×2, ECDH P-256 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, DSA-1024 ×1, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1, TLS 1.1 ×1
+  By algorithm: RSA ×4, RSA-2048 ×4, TLS 1.2 ×3, CMS signature ×2, DSA-1024 ×2, ECDH P-256 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA-1024 ×2, RSA-3072 ×2, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1, TLS 1.1 ×1
 
 What to do
   PQC001  RSA            → Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203).

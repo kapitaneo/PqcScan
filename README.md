@@ -88,7 +88,10 @@ anything outside CNSA 2.0.
 
 Key sizes, curves and parameter sets are read from code where possible: `RSA.Create(2048)` → RSA-2048,
 `ECCurve.NamedCurves.nistP256` → P-256, `MLKemAlgorithm.MLKem768` → ML-KEM-768. For calls such as
-`_rsa.SignData(...)` PqcScan follows `_rsa` back to where it was created.
+`_rsa.SignData(...)` PqcScan follows `_rsa` back to where it was created, and to a `KeySize` set
+afterwards: `rsa.KeySize = 1024` in the same method, `_rsa.KeySize = 3072` in a constructor or any
+member of the class, or `new RSACng { KeySize = 1024 }`. For ECDSA and ECDH, `KeySize` 256, 384 or
+521 means P-256, P-384 or P-521. If a key is given several different sizes, its size stays unknown.
 
 ## Profiles
 

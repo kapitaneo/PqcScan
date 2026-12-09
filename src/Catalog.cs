@@ -577,6 +577,25 @@ public static partial class Catalog
         return null;
     }
 
+    /// <summary>ECDsa / ECDiffieHellman KeySize values and the NIST curve each one selects.</summary>
+    public static readonly IReadOnlyDictionary<int, string> EcKeySizeCurves = new Dictionary<int, string>
+    {
+        [256] = "P-256",
+        [384] = "P-384",
+        [521] = "P-521",
+    };
+
+    /// <summary>The parameter a KeySize value sets: the modulus for RSA and DSA, the curve for ECDSA and ECDH; null otherwise.</summary>
+    public static string? ParameterFromKeySize(AlgorithmFamily family, int bits)
+    {
+        if (family == Rsa || family == Dsa) return bits >= 512 ? bits.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+        if (family == Ecdsa || family == Ecdh) return EcKeySizeCurves.GetValueOrDefault(bits);
+        return null;
+    }
+
+    /// <summary>Families whose key size or curve can be set through KeySize after the key is created.</summary>
+    public static bool HasKeySize(AlgorithmFamily family) => family == Rsa || family == Dsa || family == Ecdsa || family == Ecdh;
+
     /// <summary>CycloneDX cryptoFunction from a method name.</summary>
     public static string FunctionFromMethod(string name)
     {

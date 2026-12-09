@@ -260,12 +260,14 @@ public sealed class Scanner(ScanOptions options)
                         ? Catalog.FunctionFor(family, method.Name)
                         : "other"; // e.g. X509Certificate2.GetRSAPrivateKey(): obtains a key
                     // Key size / parameter set: fixed by the type (SHA256), else from the arguments (RSA.Create(2048)),
-                    // else from where the receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)).
+                    // else from where the receiver was created (_rsa.SignData(...) where _rsa = RSA.Create(2048)),
+                    // else from a KeySize set later on the variable this call initializes (rsa = RSA.Create(); rsa.KeySize = 1024).
                     string? parameter = match.Parameter
                         ?? ParameterFrom(model, family, node.ArgumentList, 0)
                         ?? (node.Expression is MemberAccessExpressionSyntax receiverAccess
                             ? ParameterFromVariable(model, family, receiverAccess.Expression, 0)
-                            : null);
+                            : null)
+                        ?? KeySizeOfInitialized(family, node);
                     Add(family, parameter, function, node, $"{method.ContainingType.Name}.{method.Name}");
                 }
             }
@@ -299,8 +301,11 @@ public sealed class Scanner(ScanOptions options)
             {
                 if (Match(type) is { } bcl)
                 {
-                    Add(bcl.Family, bcl.Parameter ?? ParameterFrom(bcl.Family, node.ArgumentList),
-                        Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
+                    string? parameter = bcl.Parameter
+                        ?? ParameterFrom(bcl.Family, node.ArgumentList)
+                        ?? KeySizeFromInitializer(model, bcl.Family, node.Initializer)
+                        ?? KeySizeOfInitialized(bcl.Family, node);
+                    Add(bcl.Family, parameter, Catalog.FunctionForType(bcl.Family, type.Name), node, $"new {type.Name}");
                 }
                 else if (IsInNamespace(type, Catalog.PkcsNamespace) && Catalog.CmsCreations.TryGetValue(type.Name, out string? cmsFunction))
                 {
@@ -591,7 +596,10 @@ public sealed class Scanner(ScanOptions options)
             return null;
         }
 
-        /// <summary>Follows a local, field or property back to its initializer and reads the parameter there.</summary>
+        /// <summary>
+        /// Follows a local, field or property back to its initializer and reads the parameter there (arguments, or
+        /// KeySize in an object initializer); else from a KeySize assigned to it later.
+        /// </summary>
         private static string? ParameterFromVariable(SemanticModel semantic, AlgorithmFamily family, ExpressionSyntax expression, int depth)
         {
             if (depth > 2) return null;
@@ -608,20 +616,103 @@ public sealed class Scanner(ScanOptions options)
                 };
                 if (initializer is null) continue;
 
-                var declaringModel = initializer.SyntaxTree == semantic.SyntaxTree
-                    ? semantic
-                    : semantic.Compilation.GetSemanticModel(initializer.SyntaxTree, ignoreAccessibility: true);
-
+                var declaringModel = ModelFor(semantic, initializer.SyntaxTree);
                 var arguments = initializer switch
                 {
                     InvocationExpressionSyntax invocation => invocation.ArgumentList,
                     BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
                     _ => null,
                 };
-                string? parameter = ParameterFrom(declaringModel, family, arguments, depth + 1);
+                string? parameter = ParameterFrom(declaringModel, family, arguments, depth + 1)
+                    ?? (initializer is BaseObjectCreationExpressionSyntax created
+                        ? KeySizeFromInitializer(declaringModel, family, created.Initializer)
+                        : null);
                 if (parameter is not null) return parameter;
             }
+            return KeySizeAssigned(semantic, symbol, family);
+        }
+
+        private static SemanticModel ModelFor(SemanticModel semantic, SyntaxTree tree) =>
+            tree == semantic.SyntaxTree ? semantic : semantic.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+
+        /// <summary>KeySize in an object initializer: new RSACng { KeySize = 1024 }, new DSACryptoServiceProvider { KeySize = 1024 }.</summary>
+        private static string? KeySizeFromInitializer(SemanticModel semantic, AlgorithmFamily family, InitializerExpressionSyntax? initializer)
+        {
+            if (initializer is null || !Catalog.HasKeySize(family)) return null;
+            foreach (var assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+            {
+                if (AssignedMemberName(assignment.Left) == "KeySize" && assignment.Left is IdentifierNameSyntax
+                    && semantic.GetConstantValue(assignment.Right) is { HasValue: true, Value: int bits })
+                {
+                    return Catalog.ParameterFromKeySize(family, bits);
+                }
+            }
             return null;
+        }
+
+        /// <summary>
+        /// The size set later on the local, field or property a creation initializes or is assigned to:
+        /// using RSA rsa = RSA.Create(); rsa.KeySize = 1024;
+        /// </summary>
+        private string? KeySizeOfInitialized(AlgorithmFamily family, ExpressionSyntax creation)
+        {
+            if (!Catalog.HasKeySize(family)) return null;
+            ISymbol? target = creation.Parent switch
+            {
+                EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax variable } => model.GetDeclaredSymbol(variable),
+                EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => model.GetDeclaredSymbol(property),
+                AssignmentExpressionSyntax assignment when assignment.Right == creation => Resolve(assignment.Left),
+                _ => null,
+            };
+            return target is ILocalSymbol or IFieldSymbol or IPropertySymbol ? KeySizeAssigned(model, target, family) : null;
+        }
+
+        /// <summary>
+        /// The parameter set by `x.KeySize = constant` on the same local, field or property (compared as symbols).
+        /// A local is searched for in the member that declares it (the whole file for top-level statements, where each
+        /// statement is a member of its own); a field or property in every declaration of its type, partial ones in
+        /// other files included, since the size is often set in a constructor. Several different sizes: unknown.
+        /// </summary>
+        private static string? KeySizeAssigned(SemanticModel semantic, ISymbol symbol, AlgorithmFamily family)
+        {
+            if (!Catalog.HasKeySize(family)) return null;
+            var type = symbol switch
+            {
+                ILocalSymbol local => local.Type,
+                IFieldSymbol field => field.Type,
+                IPropertySymbol property => property.Type,
+                _ => null,
+            };
+            if (Match(type)?.Family != family) return null; // only an RSA, DSA, ECDsa or ECDiffieHellman variable
+
+            IEnumerable<SyntaxNode> scopes = symbol is ILocalSymbol
+                ? symbol.DeclaringSyntaxReferences.Select(r => LocalScope(r.GetSyntax()))
+                : symbol.ContainingType.DeclaringSyntaxReferences.Select(r => r.GetSyntax());
+
+            var sizes = new HashSet<int>();
+            foreach (var scope in scopes)
+            {
+                var scopeModel = ModelFor(semantic, scope.SyntaxTree);
+                foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                {
+                    if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                        && assignment.Left is MemberAccessExpressionSyntax access
+                        && AssignedMemberName(access) == "KeySize"
+                        && SymbolEqualityComparer.Default.Equals(scopeModel.GetSymbolInfo(access.Expression).Symbol, symbol)
+                        && scopeModel.GetConstantValue(assignment.Right) is { HasValue: true, Value: int bits })
+                    {
+                        sizes.Add(bits);
+                    }
+                }
+            }
+            return sizes.Count == 1 ? Catalog.ParameterFromKeySize(family, sizes.Single()) : null;
+        }
+
+        /// <summary>Where a local can be used: the member that declares it, or the whole file for a top-level statement.</summary>
+        private static SyntaxNode LocalScope(SyntaxNode declaration)
+        {
+            var member = declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>();
+            return member is null or GlobalStatementSyntax ? declaration.SyntaxTree.GetRoot() : member;
         }
 
         private void Add(AlgorithmFamily family, string? parameter, string function, SyntaxNode node, string symbol,

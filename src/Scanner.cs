@@ -411,8 +411,9 @@ public sealed class Scanner(ScanOptions options)
                 // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
                 foreach (var (_, version) in Catalog.ReportedTlsVersions(TlsProtocolNames(node.Right), addsToDefaults: orAssignment))
                 {
-                    Add(Catalog.Tls, version.Name, "other", node, setting, severity: version.Severity,
-                        kind: AssetKind.Protocol, notes: version.Note is { } note ? [note] : []);
+                    string[] notes = new[] { version.Note, setting.Note }.OfType<string>().ToArray();
+                    Add(Catalog.Tls, version.Name, "other", node, setting.Name, severity: version.Severity,
+                        kind: AssetKind.Protocol, notes: notes);
                 }
             }
 
@@ -439,33 +440,38 @@ public sealed class Scanner(ScanOptions options)
         // ---- helpers ----
 
         /// <summary>
-        /// "Type.Property" if the assigned property sets TLS versions (Catalog.TlsProtocolSettings); by property
-        /// name alone when it does not resolve, e.g. Kestrel options without the ASP.NET Core shared framework.
+        /// "Type.Property" if the assigned property sets TLS versions (Catalog.TlsProtocolSettings), with the setting's
+        /// note (Catalog.TlsSettingNotes); by property name alone when it does not resolve, e.g. Kestrel options without
+        /// the ASP.NET Core shared framework, with a note only when a single setting has that name.
         /// </summary>
-        private string? TlsSetting(ExpressionSyntax left, string member)
+        private (string Name, string? Note)? TlsSetting(ExpressionSyntax left, string member)
         {
             if (Resolve(left) is { } symbol)
             {
                 if (symbol is not IPropertySymbol property) return null;
                 for (var type = property.ContainingType; type is not null; type = type.BaseType)
                 {
-                    if (Catalog.TlsProtocolSettings.TryGetValue(type.ToDisplayString(), out string? name) && name == member)
-                        return $"{type.Name}.{member}";
+                    string typeName = type.ToDisplayString();
+                    if (Catalog.TlsProtocolSettings.TryGetValue(typeName, out string? name) && name == member)
+                        return ($"{type.Name}.{member}", Catalog.TlsSettingNotes.GetValueOrDefault(typeName));
                 }
                 return null;
             }
-            return Catalog.TlsProtocolSettings.Values.Contains(member) ? member : null;
+            var types = Catalog.TlsProtocolSettings.Where(s => s.Value == member).Select(s => s.Key).ToList();
+            if (types.Count == 0) return null;
+            return (member, types.Count == 1 ? Catalog.TlsSettingNotes.GetValueOrDefault(types[0]) : null);
         }
 
         /// <summary>
-        /// SslProtocols members an expression enables: from its constant value when it resolves
-        /// (SslProtocols.Tls12 | SslProtocols.Tls13), else from the SslProtocols.X names in it.
+        /// SslProtocols or SecurityProtocolType members an expression enables: from its constant value when it resolves
+        /// (SslProtocols.Tls12 | SslProtocols.Tls13, (SecurityProtocolType)3072), else from the SslProtocols.X and
+        /// SecurityProtocolType.X names in it.
         /// </summary>
         private HashSet<string> TlsProtocolNames(ExpressionSyntax expression)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
             if (model.GetTypeInfo(expression).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } type
-                && type.ToDisplayString() == Catalog.SslProtocolsType
+                && Catalog.TlsProtocolTypes.Contains(type.ToDisplayString())
                 && model.GetConstantValue(expression) is { HasValue: true, Value: { } value })
             {
                 long enabled = Convert.ToInt64(value);
@@ -491,7 +497,7 @@ public sealed class Scanner(ScanOptions options)
                     MemberAccessExpressionSyntax qualified => qualified.Name.Identifier.ValueText,
                     _ => null,
                 };
-                if (owner != "SslProtocols") continue;
+                if (owner is null || !Catalog.TlsProtocolTypeNames.Contains(owner)) continue;
                 string member = access.Name.Identifier.ValueText;
                 if (Catalog.TlsCombinedNames.TryGetValue(member, out var parts)) names.UnionWith(parts);
                 else names.Add(member);

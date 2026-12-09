@@ -168,6 +168,74 @@ public class ProtocolTests
         }
         """;
 
+    // ---- PQC030: ServicePointManager.SecurityProtocol ----
+
+    private const string ServicePointManagerNote =
+        "on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; " +
+        "on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest";
+
+    [Theory]
+    [InlineData(Profile.Nist)]
+    [InlineData(Profile.Cnsa2)]
+    public void Pqc030_service_point_manager_security_protocol(Profile profile)
+    {
+        var findings = Rule(ScanCode("""
+            using System.Net;
+            class C
+            {
+                static void Init()
+                {
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls12;
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                }
+            }
+            """, profile), "PQC030");
+
+        Assert.Equal([("TLS 1.0", Severity.High, 6), ("TLS 1.2", Severity.Medium, 6), ("TLS 1.2", Severity.Medium, 7)],
+            findings.Select(f => (f.AssetName, f.Severity, f.Line)));
+        Assert.All(findings, f => Assert.Equal(("ServicePointManager.SecurityProtocol", AssetKind.Protocol), (f.Symbol, f.Kind)));
+        Assert.Equal(["deprecated by RFC 8996", ServicePointManagerNote], findings[0].Notes);
+        Assert.Equal(ServicePointManagerNote, findings[1].Notes[1]);
+        Assert.Equal(profile == Profile.Cnsa2 ? 3 : 2, findings[1].Notes.Count);
+    }
+
+    [Fact]
+    public void Pqc030_service_point_manager_or_assignment_tls13_and_other_types()
+    {
+        var findings = Rule(ScanCode("""
+            using System.Net;
+            class MyClient { public SecurityProtocolType SecurityProtocol { get; set; } }
+            class C
+            {
+                void M(MyClient mine)
+                {
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;   // adds to unknown defaults
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls13;
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
+                    ServicePointManager.SecurityProtocol &= ~SecurityProtocolType.Ssl3;   // removes a version
+                    mine.SecurityProtocol = SecurityProtocolType.Tls;                     // not a TLS setting
+                }
+            }
+            """), "PQC030");
+
+        var f = Assert.Single(findings);
+        Assert.Equal(("TLS 1.1", Severity.High, 7), (f.AssetName, f.Severity, f.Line));
+    }
+
+    [Fact]
+    public void Pqc030_service_point_manager_by_name_when_nothing_resolves()
+    {
+        // No using for System.Net: ServicePointManager and SecurityProtocolType are matched by name.
+        var findings = Rule(ScanCode("""
+            class C { void M() { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12; } }
+            """), "PQC030");
+
+        Assert.Equal([("TLS 1.1", Severity.High), ("TLS 1.2", Severity.Medium)], findings.Select(f => (f.AssetName, f.Severity)));
+        Assert.All(findings, f => Assert.Equal("SecurityProtocol", f.Symbol));
+        Assert.All(findings, f => Assert.Equal(ServicePointManagerNote, f.Notes[^1]));
+    }
+
     [Fact]
     public void Pqc030_kestrel_config_endpoint_defaults_and_endpoints()
     {

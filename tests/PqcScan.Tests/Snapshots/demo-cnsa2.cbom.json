@@ -1100,6 +1100,13 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "LegacyHttp.cs",
+            "line": 10,
+            "offset": 9,
+            "symbol": "ServicePointManager.SecurityProtocol",
+            "additionalContext": "PQC030 high enabled; deprecated by RFC 8996; on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest"
+          },
+          {
             "location": "Tls.cs",
             "line": 19,
             "offset": 9,
@@ -1132,6 +1139,13 @@
       },
       "evidence": {
         "occurrences": [
+          {
+            "location": "LegacyHttp.cs",
+            "line": 10,
+            "offset": 9,
+            "symbol": "ServicePointManager.SecurityProtocol",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest; CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
           {
             "location": "Tls.cs",
             "line": 13,

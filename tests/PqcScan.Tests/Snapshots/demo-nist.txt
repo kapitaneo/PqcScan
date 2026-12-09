@@ -1,5 +1,5 @@
 PqcScan 0.2.0
-Scanned <root> (10 C# files, 2 JSON files, 1 certificate/key files)
+Scanned <root> (11 C# files, 2 JSON files, 1 certificate/key files)
 
 Quantum-vulnerable cryptography
   Curves.cs
@@ -24,6 +24,10 @@ Quantum-vulnerable cryptography
     22:31   CRITICAL  PQC004  DSA-1024 · keygen              public DSA LegacyDsa() => new DSACryptoServiceProvider { KeySize = 1024 };
   Legacy.cs
     7:44    HIGH      PQC005  EdDSA · sign                   public Ed25519Signer CreateSigner() => new Ed25519Signer();
+  LegacyHttp.cs
+    10:9    HIGH      PQC030  TLS 1.1 · enabled              ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+                      ↳ deprecated by RFC 8996
+                      ↳ on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest
   Signing.cs
     13:30   HIGH      PQC032  CMS signature · sign           cms.ComputeSignature(new CmsSigner(certificate));
     21:9    HIGH      PQC032  CMS signature · verify         cms.CheckSignature(verifySignatureOnly: true);
@@ -48,6 +52,10 @@ Quantum-vulnerable cryptography
     6:31    CRITICAL  PQC031  ssh-dss (SSH) · sign           "LegacyHostKeyAlgorithm": "ssh-dss"
 
 Blocks the PQC migration (not quantum-vulnerable)
+  LegacyHttp.cs
+    10:9    MEDIUM    PQC030  TLS 1.2 · enabled              ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+                      ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
+                      ↳ on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest
   Tls.cs
     13:37   MEDIUM    PQC030  TLS 1.2 · enabled              new(new HttpClientHandler { SslProtocols = SslProtocols.Tls12 });
                       ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
@@ -68,10 +76,10 @@ Quantum-safe and hybrid (inventory)
 
 Summary
   CRITICAL    11   key agreement / encryption: harvest-now-decrypt-later applies today
-  HIGH        20   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
-  MEDIUM       3   not quantum-vulnerable, but blocks the PQC migration
+  HIGH        21   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
+  MEDIUM       4   not quantum-vulnerable, but blocks the PQC migration
   SAFE         5   already quantum-safe or hybrid
-  By algorithm: RSA ×4, RSA-2048 ×4, TLS 1.2 ×3, CMS signature ×2, DSA-1024 ×2, ECDH P-256 ×2, ECDH P-384 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA-1024 ×2, RSA-3072 ×2, ECDSA P-256 ×1, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1, TLS 1.1 ×1
+  By algorithm: RSA ×4, RSA-2048 ×4, TLS 1.2 ×4, CMS signature ×2, DSA-1024 ×2, ECDH P-256 ×2, ECDH P-384 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA-1024 ×2, RSA-3072 ×2, TLS 1.1 ×2, ECDSA P-256 ×1, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1
 
 What to do
   PQC001  RSA            → Signatures: ML-DSA (FIPS 204). Encryption / key transport: ML-KEM (FIPS 203).

@@ -638,6 +638,52 @@
           ]
         },
         {
+          "ruleId": "PQC030",
+          "ruleIndex": 7,
+          "level": "warning",
+          "message": {
+            "text": "TLS 1.1 enabled (ServicePointManager.SecurityProtocol): deprecated by RFC 8996; on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/LegacyHttp.cs"
+                },
+                "region": {
+                  "startLine": 10,
+                  "startColumn": 9,
+                  "endLine": 10,
+                  "endColumn": 103
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC030",
+          "ruleIndex": 7,
+          "level": "note",
+          "message": {
+            "text": "TLS 1.2 enabled (ServicePointManager.SecurityProtocol): TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/LegacyHttp.cs"
+                },
+                "region": {
+                  "startLine": 10,
+                  "startColumn": 9,
+                  "endLine": 10,
+                  "endColumn": 103
+                }
+              }
+            }
+          ]
+        },
+        {
           "ruleId": "PQC032",
           "ruleIndex": 9,
           "level": "warning",

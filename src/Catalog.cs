@@ -364,9 +364,36 @@ public static partial class Catalog
         ["System.Net.Security.SslClientAuthenticationOptions"] = "EnabledSslProtocols",
         ["System.Net.Http.HttpClientHandler"] = "SslProtocols",
         ["Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions"] = "SslProtocols",
+        ["System.Net.ServicePointManager"] = "SecurityProtocol",
     };
 
-    public const string SslProtocolsType = "System.Security.Authentication.SslProtocols";
+    /// <summary>Notes on what a TLS setting applies to, by declaring type.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TlsSettingNotes = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // .NET Framework: HttpWebRequest (and so WebClient and HttpClientHandler) and FtpWebRequest read it.
+        // .NET Core / .NET 5+: HttpWebRequest passes it to its HttpClient, FtpWebRequest to its SslStream;
+        // SocketsHttpHandler, HttpClient and SslStream do not read it (SYSLIB0014).
+        ["System.Net.ServicePointManager"] =
+            "on .NET Framework it sets TLS for HttpWebRequest, WebClient, FtpWebRequest and HttpClient; " +
+            "on .NET Core and later only for HttpWebRequest, WebClient and FtpWebRequest",
+    };
+
+    /// <summary>
+    /// The enums that list TLS versions, decoded from their constant values: SslProtocols, and SecurityProtocolType for
+    /// ServicePointManager. Both name the versions alike (Ssl3, Tls, Tls11, Tls12, Tls13).
+    /// </summary>
+    public static readonly IReadOnlySet<string> TlsProtocolTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "System.Security.Authentication.SslProtocols",
+        "System.Net.SecurityProtocolType",
+    };
+
+    /// <summary>The same enums by their names, for code that does not resolve.</summary>
+    public static readonly IReadOnlySet<string> TlsProtocolTypeNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "SslProtocols",
+        "SecurityProtocolType",
+    };
 
     /// <summary>
     /// SslProtocols members PQC030 reports. TLS 1.2 is reported only when TLS 1.3 is not also enabled:

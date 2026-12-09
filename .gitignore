@@ -480,3 +480,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Release checks: local package output and test tool installs
+nupkg/
+.tooltest/

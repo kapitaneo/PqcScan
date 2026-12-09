@@ -1,4 +1,4 @@
-PqcScan 0.2.0
+PqcScan 0.3.0
 Scanned <root> (11 C# files, 2 JSON files, 1 certificate/key files) · profile cnsa2 (CNSA 2.0)
 
 Quantum-vulnerable cryptography

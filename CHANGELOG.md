@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to PqcScan are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- PQC041: private keys in `.key` files and in OpenSSH key files (`id_rsa`, `id_dsa`, `id_ecdsa`,
+  `id_ed25519`).
+  - A file is reported only if it has a PEM private-key label or parses as DER PKCS#8. Other files
+    with these names are skipped silently.
+  - The key's algorithm comes from the PKCS#8 OID, with the EC curve from its parameters. For
+    OpenSSH keys it comes from the public key blob, which is readable even when the key is
+    encrypted. Encrypted PKCS#8 keys are reported without an algorithm.
+  - Quantum-safe keys (ML-DSA, ML-KEM, SLH-DSA) are inventory (Info).
+  - In the CBOM, the private-key component points at its algorithm (`algorithmRef`).
+- PQC030: Kestrel `SslProtocols` in JSON configuration: `Kestrel:EndpointDefaults`,
+  `Kestrel:Endpoints:<name>` and their `Sni:<host>` overrides.
+  - Keys and protocol names match case-insensitively. Comments and trailing commas are allowed.
+  - The finding's symbol is the configuration path.
+  - Same severities and notes as TLS versions set in code, and a CBOM protocol component.
+- PQC030: `ServicePointManager.SecurityProtocol`. `SecurityProtocolType` values are decoded like
+  `SslProtocols`. A note says that on .NET Core and later it affects only `HttpWebRequest`,
+  `WebClient` and `FtpWebRequest`.
+- PQC001-PQC004: key size set after the key is created.
+  - The `KeySize` property: `rsa.KeySize = 1024` in the same method, or `_rsa.KeySize = 3072`
+    anywhere in the class, partial classes included.
+  - An object initializer: `new RSACng { KeySize = 1024 }`,
+    `new DSACryptoServiceProvider { KeySize = 1024 }`.
+  - For ECDSA and ECDH, `KeySize` 256, 384 or 521 means P-256, P-384 or P-521.
+  - A key given several different sizes keeps an unknown size.
+- PQC002/PQC003: curves from `ECCurve.CreateFromFriendlyName`, `CreateFromValue` and
+  `CreateFromOid` (`new Oid(...)`, `Oid.FromFriendlyName`, `Oid.FromOidValue`), with constant
+  strings, directly or through a curve variable.
+  - The names and OIDs of the NIST curves (`nistP384`, `ECDSA_P384`, `secp384r1`,
+    `1.3.132.0.34`, …) map to P-256, P-384 or P-521, in any case. Other curves keep their name.
+
+### Changed
+
+- The version shown by `--version`, the console report, the CBOM and the SARIF comes from
+  `<Version>` in `PqcScan.csproj`. It is no longer a second copy in code.
+- The PQC030 rule description mentions Kestrel JSON configuration.
+
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- `--profile nist|cnsa2` (default `nist`).
+  - `cnsa2` also reports what CNSA 2.0 does not allow: ECDH/ECDSA on curves other than P-384 or
+    P-521, ML-KEM-512/768, ML-DSA-44/65, SLH-DSA, explicit AES below 256 bits, SHA-1 and SHA-256.
+  - The `cnsa2` report ends with a CNSA 2.0 readiness block.
+- Medium severity: not quantum-vulnerable, but not CNSA 2.0 compliant or blocking the PQC
+  migration. `--fail-on medium`.
+- PQC020: ASP.NET Core Data Protection key ring encrypted with RSA (`ProtectKeysWithCertificate`,
+  `ProtectKeysWithAzureKeyVault`).
+- PQC030: TLS versions set in code: `SslServerAuthenticationOptions`,
+  `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler` and
+  Kestrel `HttpsConnectionAdapterOptions`. SSL 3.0 and TLS 1.0/1.1 are High; TLS 1.2 without
+  TLS 1.3 is Medium.
+- PQC031: SSH key types in C# literals and JSON.
+- PQC032: CMS signing and verification (`SignedCms`, `CmsSigner`).
+- PQC040: certificates in `.pem`, `.crt`, `.cer` and `.der` files, with a note when one is valid
+  past 2030 (NIST IR 8547).
+- PQC041: private key material in PEM files. `.pfx` and `.p12` files are reported as present and
+  never opened.
+- CBOM: certificates are CycloneDX 1.6 `certificate` components, linked to their signature,
+  public-key and private-key `related-crypto-material` components. TLS versions are `protocol`
+  components.
+- `--sarif <file>`: SARIF 2.1.0 for GitHub code scanning.
+- Test project, with snapshots of the `samples/Demo` output in both profiles.
+
+### Changed
+
+- Sources moved to `src/`. README, samples and license added.
+
+[Unreleased]: https://github.com/kapitaneo/PqcScan/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kapitaneo/PqcScan/releases/tag/v0.3.0
+[0.2.0]: https://github.com/kapitaneo/PqcScan/pull/1

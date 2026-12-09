@@ -4,7 +4,21 @@ namespace PqcScan
 {
     public static class Cli
     {
-        public const string Version = "0.2.0";
+        /// <summary>
+        /// The version set by &lt;Version&gt; in PqcScan.csproj, the only place it is set. The SDK writes it to the
+        /// informational version with "+&lt;commit&gt;" appended, which is not printed.
+        /// </summary>
+        public static string Version { get; } = ReadVersion();
+
+        private static string ReadVersion()
+        {
+            var assembly = typeof(Cli).Assembly;
+            string? version = System.Reflection.CustomAttributeExtensions
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(assembly)?.InformationalVersion;
+            if (string.IsNullOrEmpty(version)) return assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            int commit = version.IndexOf('+');
+            return commit < 0 ? version : version[..commit];
+        }
 
         private const string Help = """
             pqcscan - find quantum-vulnerable cryptography in .NET code

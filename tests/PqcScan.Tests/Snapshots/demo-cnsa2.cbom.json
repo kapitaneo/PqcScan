@@ -935,6 +935,13 @@
             "offset": 13,
             "symbol": "HttpsConnectionAdapterOptions.SslProtocols",
             "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
+          },
+          {
+            "location": "appsettings.json",
+            "line": 8,
+            "offset": 25,
+            "symbol": "Kestrel:EndpointDefaults:SslProtocols",
+            "additionalContext": "PQC030 medium enabled; TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768); CNSA 2.0: TLS 1.3 with ML-KEM-1024 (X25519MLKEM768 uses ML-KEM-768)"
           }
         ]
       },

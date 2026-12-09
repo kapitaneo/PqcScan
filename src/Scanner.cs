@@ -124,6 +124,15 @@ public sealed class Scanner(ScanOptions options)
                     };
                 }
             }
+
+            // PQC030: Kestrel SslProtocols, read as JSON (a separate pass: it needs the property path).
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(file); }
+            catch (IOException) { continue; }
+            foreach (var finding in TlsConfigScanner.Scan(Relative(root, file), bytes))
+            {
+                yield return finding;
+            }
         }
     }
 
@@ -394,12 +403,9 @@ public sealed class Scanner(ScanOptions options)
                 && AssignedMemberName(node.Left) is { } member
                 && TlsSetting(node.Left, member) is { } setting)
             {
-                var enabled = TlsProtocolNames(node.Right);
-                foreach (var (name, version) in Catalog.TlsVersions)
+                // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
+                foreach (var (_, version) in Catalog.ReportedTlsVersions(TlsProtocolNames(node.Right), addsToDefaults: orAssignment))
                 {
-                    if (!enabled.Contains(name)) continue;
-                    // TLS 1.2 alone blocks hybrid key exchange; with |= the versions already enabled are unknown.
-                    if (name == Catalog.TlsVersionWithoutPqc && (orAssignment || enabled.Contains(Catalog.TlsVersionWithPqc))) continue;
                     Add(Catalog.Tls, version.Name, "other", node, setting, severity: version.Severity,
                         kind: AssetKind.Protocol, notes: version.Note is { } note ? [note] : []);
                 }

@@ -204,7 +204,7 @@ public static partial class Catalog
             ["PQC020"] = ("Data Protection key ring encrypted with RSA",
                 "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls.", "high"),
             ["PQC030"] = ("TLS version without hybrid key exchange",
-                "TLS versions pinned in code: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
+                "TLS versions pinned in code or in Kestrel JSON configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
             ["PQC031"] = ("Quantum-vulnerable SSH key type",
                 "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
             ["PQC032"] = ("CMS/PKCS#7 signing",
@@ -389,6 +389,37 @@ public static partial class Catalog
     {
         ["Default"] = ["Ssl3", "Tls"],
     };
+
+    /// <summary>
+    /// The TLS versions PQC030 reports for the SslProtocols members a setting enables, in TlsVersions order.
+    /// TLS 1.2 only when TLS 1.3 is not enabled too, and never when the versions are added to unknown defaults (|=).
+    /// </summary>
+    public static IEnumerable<(string Name, TlsVersion Version)> ReportedTlsVersions(IReadOnlySet<string> enabled, bool addsToDefaults)
+    {
+        foreach (var (name, version) in TlsVersions)
+        {
+            if (!enabled.Contains(name)) continue;
+            if (name == TlsVersionWithoutPqc && (addsToDefaults || enabled.Contains(TlsVersionWithPqc))) continue;
+            yield return (name, version);
+        }
+    }
+
+    /// <summary>SslProtocols member names as configuration may spell them (Kestrel parses them case-insensitively).</summary>
+    public static readonly IReadOnlyDictionary<string, string> SslProtocolsNames =
+        new[] { "None", "Ssl2", "Ssl3", "Tls", "Tls11", "Tls12", "Tls13", "Default" }
+            .ToDictionary(n => n, n => n, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Configuration paths Kestrel reads SslProtocols from ("*" is an endpoint or SNI host name), matched
+    /// case-insensitively like configuration keys. Kestrel reads only array elements there; a string is ignored.
+    /// Verified in aspnetcore src/Servers/Kestrel/Core/src/Internal/ConfigurationReader.cs (ParseSslProcotols).
+    /// </summary>
+    public static readonly IReadOnlyList<string[]> KestrelSslProtocolsPaths =
+    [
+        ["Kestrel", "EndpointDefaults", "SslProtocols"],
+        ["Kestrel", "Endpoints", "*", "SslProtocols"],
+        ["Kestrel", "Endpoints", "*", "Sni", "*", "SslProtocols"],
+    ];
 
     // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
 

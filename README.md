@@ -71,7 +71,7 @@ Exit codes: `0` done, `1` findings at or above `--fail-on`, `2` bad arguments or
 | PQC005 | EdDSA | High | BouncyCastle `Ed25519Signer`, NSec `SignatureAlgorithm.Ed25519` |
 | PQC010 | JOSE algorithms | High / Critical | `"RS256"`, `"ES256"`, `"PS256"`, `"RSA-OAEP"`, `"ECDH-ES"`... in C# strings, `SecurityAlgorithms.*` and `*.json` config |
 | PQC020 | RSA (Data Protection) | Critical | `ProtectKeysWithCertificate`, `ProtectKeysWithAzureKeyVault`: the ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key |
-| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols` |
+| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols`; in JSON config, `Kestrel:EndpointDefaults:SslProtocols`, `Kestrel:Endpoints:<name>:SslProtocols` and their `Sni:<host>` overrides |
 | PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
 | PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
 | PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Notes certificates valid past 2030 |
@@ -209,7 +209,10 @@ Alerts appear under **Security → Code scanning**.
   same findings.
 - Third-party libraries (Microsoft.IdentityModel, BouncyCastle, NSec) are not referenced, so their
   types are matched by name.
-- JSON files are searched for JOSE `alg` values and SSH key types.
+- JSON files are searched for JOSE `alg` values and SSH key types, and read as JSON (comments and
+  trailing commas allowed) for the `SslProtocols` arrays Kestrel reads. Configuration keys and
+  protocol names match case-insensitively, as Kestrel matches them; a single string is ignored by
+  Kestrel and so by PqcScan.
 - Certificate files are parsed with `X509CertificateLoader`. Private keys are recognized by their
   PEM label, or in `*.key` files as DER PKCS#8. Their algorithm is read from the label, the PKCS#8
   AlgorithmIdentifier or the OpenSSH public key, never from the private key fields. A `*.key` file
@@ -221,8 +224,9 @@ Alerts appear under **Security → Code scanning**.
 - C#, JSON and certificate/key files only: no VB.NET, F#, Razor or XML config.
 - No full data-flow analysis: a key created in one method and passed around may show without a size.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
-- TLS versions set in configuration (such as Kestrel's `SslProtocols` in `appsettings.json`) or left
-  to the OS are not read.
+- TLS versions left to the OS are not known, and only JSON files are read for Kestrel's
+  `SslProtocols`: environment variables, command-line arguments and other configuration sources are
+  not.
 - Binary private keys are recognized only as PKCS#8 in `.key` files: DER PKCS#1 or SEC1 keys, and
   DER keys under other extensions, are not. RSA key sizes of private keys are not read.
 - SSH algorithm lists in one string (`"ssh-ed25519,rsa-sha2-512"`) are not split.

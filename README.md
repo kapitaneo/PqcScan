@@ -75,7 +75,7 @@ Exit codes: `0` done, `1` findings at or above `--fail-on`, `2` bad arguments or
 | PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
 | PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
 | PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Notes certificates valid past 2030 |
-| PQC041 | Private keys | Critical | PEM private key blocks in those files; `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
+| PQC041 | Private keys | Critical; inventory if the key is ML-DSA, ML-KEM or SLH-DSA | PEM private key blocks in those files and in `*.key`, DER PKCS#8 in `*.key`, OpenSSH keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`). The algorithm comes from the PEM label, the PKCS#8 AlgorithmIdentifier or the OpenSSH public key. `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
 | PQC050 | AES below 256 bits | Medium, `cnsa2` only | `aes.KeySize = 128`, `new AesCng { KeySize = 192 }` |
 | PQC051 | SHA-1, SHA-256 | Medium, `cnsa2` only | `SHA256.HashData`, `SHA1.Create()`, `HashAlgorithmName.SHA256`, `HMACSHA256` |
 | PQC100–103 | ML-KEM, ML-DSA, SLH-DSA, Composite ML-DSA | Safe; Medium in `cnsa2` outside CNSA 2.0 | .NET 10 `System.Security.Cryptography` PQC types, JOSE `"ML-DSA-65"` |
@@ -138,8 +138,9 @@ Beyond algorithms:
   format, extension) whose `signatureAlgorithmRef` points at the signature algorithm and whose
   `subjectPublicKeyRef` points at a `related-crypto-material` public key, which in turn names its
   algorithm (`algorithmRef`).
-- **Private keys**: a `related-crypto-material` component of type `private-key` with its format and
-  location only. The key itself is never written.
+- **Private keys**: a `related-crypto-material` component of type `private-key` with its format, its
+  location and, when the key file names it, its algorithm (`algorithmRef`). The key itself is never
+  written.
 - **TLS versions**: `protocol` components with `protocolProperties.type` and `version`.
 - With `--profile cnsa2`, the profile is recorded in `metadata.properties`.
 
@@ -210,7 +211,10 @@ Alerts appear under **Security → Code scanning**.
   types are matched by name.
 - JSON files are searched for JOSE `alg` values and SSH key types.
 - Certificate files are parsed with `X509CertificateLoader`. Private keys are recognized by their
-  PEM label alone, and PKCS#12 files are never opened, so no password is ever tried.
+  PEM label, or in `*.key` files as DER PKCS#8. Their algorithm is read from the label, the PKCS#8
+  AlgorithmIdentifier or the OpenSSH public key, never from the private key fields. A `*.key` file
+  that holds neither (a Keynote file, say) is skipped silently. PKCS#12 files are never opened, so
+  no password is ever tried.
 
 ## Limitations
 
@@ -219,8 +223,8 @@ Alerts appear under **Security → Code scanning**.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
 - TLS versions set in configuration (such as Kestrel's `SslProtocols` in `appsettings.json`) or left
   to the OS are not read.
-- Private keys are looked for in `.pem`, `.crt`, `.cer`, `.der`, `.pfx` and `.p12` files, not in
-  other extensions such as `.key`.
+- Binary private keys are recognized only as PKCS#8 in `.key` files: DER PKCS#1 or SEC1 keys, and
+  DER keys under other extensions, are not. RSA key sizes of private keys are not read.
 - SSH algorithm lists in one string (`"ssh-ed25519,rsa-sha2-512"`) are not split.
 - A `CmsSigner` built from a certificate alone is reported as High even if its key is ML-DSA; only a
   signer given an `MLDsa`, `SlhDsa` or `CompositeMLDsa` key directly counts as quantum-safe.

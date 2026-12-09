@@ -73,7 +73,7 @@ public static partial class Catalog
         "for firmware and software signing, LMS or XMSS (NIST SP 800-208).",
         Usage: "code/document signing");
 
-    // ---- Key material in the repository (PQC041): Critical whatever the algorithm ----
+    // ---- Key material in the repository (PQC041): Critical unless the key's algorithm is known to be quantum-safe ----
 
     public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
         "Private key committed to the repository: anyone with a copy can sign or decrypt as its owner. " +
@@ -212,7 +212,7 @@ public static partial class Catalog
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
                 "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA.", "high"),
             ["PQC041"] = ("Private key in the repository",
-                "Private key material committed to the repository: a PEM private key block or a PKCS#12 file.", "high"),
+                "Private key material committed to the repository: a PEM private key block, a DER PKCS#8 key in a .key file, an OpenSSH private key or a PKCS#12 file.", "high"),
             ["PQC050"] = ("AES key below 256 bits",
                 "An explicit AES key size below 256 bits. Not quantum-vulnerable, but CNSA 2.0 requires AES-256.", "high"),
             ["PQC051"] = ("SHA-1 or SHA-256",
@@ -241,21 +241,48 @@ public static partial class Catalog
     public static readonly IReadOnlySet<string> CertificatePemLabels =
         new HashSet<string>(StringComparer.Ordinal) { "CERTIFICATE", "X509 CERTIFICATE" };
 
-    /// <summary>PEM labels of private keys and the format each one names; any other "... PRIVATE KEY" label counts too.</summary>
-    public static readonly IReadOnlyDictionary<string, string> PrivateKeyPemLabels = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["PRIVATE KEY"] = "PKCS#8",
-        ["ENCRYPTED PRIVATE KEY"] = "encrypted PKCS#8",
-        ["RSA PRIVATE KEY"] = "RSA PKCS#1",
-        ["EC PRIVATE KEY"] = "EC SEC1",
-        ["DSA PRIVATE KEY"] = "DSA",
-        ["OPENSSH PRIVATE KEY"] = "OpenSSH",
-    };
+    /// <summary>
+    /// PEM labels of private keys: the format each one names and, where the label itself says so, the algorithm.
+    /// "PRIVATE KEY" (PKCS#8) and "OPENSSH PRIVATE KEY" name their algorithm inside; "ENCRYPTED PRIVATE KEY" hides it.
+    /// Any other "... PRIVATE KEY" label counts too.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Format, AlgorithmFamily? Family)> PrivateKeyPemLabels =
+        new Dictionary<string, (string, AlgorithmFamily?)>(StringComparer.Ordinal)
+        {
+            ["PRIVATE KEY"] = ("PKCS#8", null),
+            ["ENCRYPTED PRIVATE KEY"] = ("encrypted PKCS#8", null),
+            ["RSA PRIVATE KEY"] = ("RSA PKCS#1", Rsa),
+            ["EC PRIVATE KEY"] = ("EC SEC1", Ecdsa),
+            ["DSA PRIVATE KEY"] = ("DSA", Dsa),
+            ["OPENSSH PRIVATE KEY"] = ("OpenSSH", null),
+        };
+
+    public const string Pkcs8Label = "PRIVATE KEY";
+    public const string OpenSshLabel = "OPENSSH PRIVATE KEY";
 
     [GeneratedRegex("^-----BEGIN (?<label>[A-Z0-9 ]*PRIVATE KEY)-----", RegexOptions.Multiline)]
     public static partial Regex PrivateKeyPemRegex();
 
-    /// <summary>SubjectPublicKeyInfo algorithm OIDs. EC keys take their curve from the parameters (see CurveOids).</summary>
+    /// <summary>
+    /// Files that hold a private key and nothing else: *.key, and OpenSSH's default private key names. A .key file
+    /// is reported only if it has a PEM private key label or parses as DER PKCS#8 (it may be a Keynote file).
+    /// </summary>
+    public static readonly IReadOnlySet<string> KeyFileExtensions =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".key" };
+
+    public static readonly IReadOnlySet<string> SshPrivateKeyFileNames =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519" };
+
+    /// <summary>The start of an openssh-key-v1 private key (OpenSSH PROTOCOL.key): "openssh-key-v1" and a NUL byte.</summary>
+    public static ReadOnlySpan<byte> OpenSshKeyMagic => "openssh-key-v1\0"u8;
+
+    /// <summary>A committed private key is Critical unless its algorithm is known to be quantum-safe (then inventory, like PQC100-103).</summary>
+    public static Severity PrivateKeySeverity(KeyAlgorithm? algorithm) =>
+        algorithm is { Family.Status: not QuantumStatus.Vulnerable } ? Severity.Info : Severity.Critical;
+
+    /// <summary>
+    /// SubjectPublicKeyInfo and PKCS#8 AlgorithmIdentifier OIDs. EC keys take their curve from the parameters (see CurveOids).
+    /// </summary>
     public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string? Parameter)> PublicKeyOids =
         new Dictionary<string, (AlgorithmFamily, string?)>(StringComparer.Ordinal)
         {

@@ -22,16 +22,22 @@ public static class Profiles
         if (notes.Count == 0) return finding;
 
         // Quantum-vulnerable findings keep High/Critical; everything else outside CNSA 2.0 is Medium.
-        var severity = finding.Family.Status == QuantumStatus.Vulnerable
+        var severity = Algorithm(finding).Family.Status == QuantumStatus.Vulnerable
             ? finding.Severity
             : (Severity)Math.Max((int)finding.Severity, (int)Severity.Medium);
         return finding with { Severity = severity, Notes = [.. finding.Notes, .. notes] };
     }
 
+    /// <summary>The algorithm a finding is judged by: a private key's own algorithm; JOSE and SSH names resolved.</summary>
+    private static (AlgorithmFamily Family, string? Parameter) Algorithm(Finding finding) =>
+        finding is { Kind: AssetKind.PrivateKey, KeyAlgorithm: { } key }
+            ? (key.Family, key.Parameter)
+            : Catalog.Underlying(finding.Family, finding.Parameter);
+
     /// <summary>Why a finding falls outside CNSA, as notes; empty when CNSA has nothing to add.</summary>
     public static IEnumerable<string> Cnsa2Notes(Finding finding)
     {
-        var (family, parameter) = Catalog.Underlying(finding.Family, finding.Parameter);
+        var (family, parameter) = Algorithm(finding);
 
         if (Catalog.Cnsa2FamilyNotes.TryGetValue(family, out string? familyNote))
         {

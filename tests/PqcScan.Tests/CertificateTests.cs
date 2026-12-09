@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json.Nodes;
 using static PqcScan.Tests.TestSupport;
 
@@ -223,6 +225,162 @@ public class CertificateTests
         Assert.True(findings[1].Line > findings[0].Line);
     }
 
+    // ---- PQC041: key files (*.key, id_rsa, id_ed25519, ...) ----
+
+    /// <summary>
+    /// An openssh-key-v1 file (OpenSSH PROTOCOL.key) with one key of the given type. Only the header and the
+    /// public key blob are real; the public key data and the private section are random bytes.
+    /// </summary>
+    private static string OpenSshPrivateKey(string keyType, string cipher = "none")
+    {
+        static byte[] SshString(byte[] value)
+        {
+            var result = new byte[4 + value.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(result, (uint)value.Length);
+            value.CopyTo(result, 4);
+            return result;
+        }
+        static byte[] Text(string value) => SshString(Encoding.ASCII.GetBytes(value));
+
+        bool encrypted = cipher != "none";
+        byte[] publicKey = [.. Text(keyType), .. SshString(RandomNumberGenerator.GetBytes(32))];
+        byte[] keyCount = [0, 0, 0, 1];
+        byte[] blob =
+        [
+            .. "openssh-key-v1\0"u8,
+            .. Text(cipher),
+            .. Text(encrypted ? "bcrypt" : "none"),
+            .. SshString(encrypted ? RandomNumberGenerator.GetBytes(24) : []),
+            .. keyCount,
+            .. SshString(publicKey),
+            .. SshString(RandomNumberGenerator.GetBytes(64)),
+        ];
+        return PemEncoding.WriteString("OPENSSH PRIVATE KEY", blob) + "\n";
+    }
+
+    [Fact]
+    public void Pqc041_pkcs8_pem_in_a_key_file_names_the_algorithm()
+    {
+        using var dir = new TempDir();
+        using var rsa = RSA.Create(2048);
+        dir.Write("certs/server.key", rsa.ExportPkcs8PrivateKeyPem());
+
+        var f = Assert.Single(ScanDir(dir));
+        Assert.Equal(("PQC041", Severity.Critical, AssetKind.PrivateKey), (f.RuleId, f.Severity, f.Kind));
+        Assert.Equal(("PKCS#8", Catalog.Rsa), (f.Parameter, f.KeyAlgorithm?.Family));
+        Assert.Equal("Private key (RSA, PKCS#8)", f.AssetName);
+        Assert.Equal(("certs/server.key", 1, 1, "-----BEGIN PRIVATE KEY-----"), (f.File, f.Line, f.Column, f.Snippet));
+    }
+
+    [Fact]
+    public void Pqc041_der_pkcs8_in_a_key_file_names_the_algorithm_and_curve()
+    {
+        using var dir = new TempDir();
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        dir.Write("device.key", ec.ExportPkcs8PrivateKey());
+
+        var f = Assert.Single(ScanDir(dir));
+        Assert.Equal(("PQC041", Severity.Critical, AssetKind.PrivateKey), (f.RuleId, f.Severity, f.Kind));
+        Assert.Equal("Private key (ECDSA P-256, PKCS#8)", f.AssetName);
+        Assert.Equal(("device.key", 1, 1), (f.File, f.Line, f.Column));
+    }
+
+    [Fact]
+    public void Pqc041_encrypted_pkcs8_key_file_is_reported_without_an_algorithm()
+    {
+        using var dir = new TempDir();
+        using var rsa = RSA.Create(2048);
+        var pbe = new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000);
+        dir.Write("app.key", rsa.ExportEncryptedPkcs8PrivateKeyPem("test-only", pbe));
+
+        var f = Assert.Single(ScanDir(dir));
+        Assert.Equal(("PQC041", Severity.Critical, "encrypted PKCS#8"), (f.RuleId, f.Severity, f.Parameter));
+        Assert.Null(f.KeyAlgorithm);
+        Assert.Equal("Private key (encrypted PKCS#8)", f.AssetName);
+    }
+
+    [Theory]
+    [InlineData("id_ed25519", "ssh-ed25519", "none", "Ed25519")]
+    [InlineData("id_rsa", "ssh-rsa", "aes256-ctr", "RSA")]
+    [InlineData("id_ecdsa", "ecdsa-sha2-nistp384", "none", "ECDSA P-384")]
+    [InlineData("id_dsa", "ssh-dss", "none", "DSA")]
+    [InlineData("deploy.key", "ssh-ed25519", "aes256-ctr", "Ed25519")]
+    public void Pqc041_openssh_key_type_comes_from_the_public_key_blob(string fileName, string keyType, string cipher, string algorithm)
+    {
+        using var dir = new TempDir();
+        dir.Write($".ssh/{fileName}", OpenSshPrivateKey(keyType, cipher));
+
+        var f = Assert.Single(ScanDir(dir));
+        Assert.Equal(("PQC041", Severity.Critical, "OpenSSH"), (f.RuleId, f.Severity, f.Parameter));
+        Assert.Equal(algorithm, f.KeyAlgorithm?.Name);
+        Assert.Equal($".ssh/{fileName}", f.File);
+    }
+
+    [Fact]
+    public void Pqc041_quantum_safe_private_key_is_inventory()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "ML-DSA is not supported on this platform.");
+        using var dir = new TempDir();
+        using var key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+#pragma warning disable SYSLIB5006 // ML-DSA PKCS#8 export is marked experimental in .NET 10
+        dir.Write("signing.key", key.ExportPkcs8PrivateKeyPem());
+#pragma warning restore SYSLIB5006
+
+        var nist = Assert.Single(ScanDir(dir));
+        Assert.Equal(("PQC041", Severity.Info, "Private key (ML-DSA-65, PKCS#8)"), (nist.RuleId, nist.Severity, nist.AssetName));
+        Assert.Empty(nist.Notes);
+
+        var cnsa2 = Assert.Single(ScanDir(dir, Profile.Cnsa2));
+        Assert.Equal(Severity.Medium, cnsa2.Severity);
+        Assert.Equal(["CNSA 2.0 requires ML-DSA-87"], cnsa2.Notes);
+    }
+
+    [Fact]
+    public void Pqc041_key_files_without_a_private_key_are_skipped_silently()
+    {
+        using var dir = new TempDir();
+        using var rsa = RSA.Create(2048);
+        using var cert = RsaCertificate("CN=cert-only", Year2029);
+        dir.Write("random.key", RandomNumberGenerator.GetBytes(512));
+        dir.Write("slides.key", [(byte)'P', (byte)'K', 3, 4, .. RandomNumberGenerator.GetBytes(256)]); // Keynote: a zip archive
+        dir.Write("license.key", "ABCD-EFGH-IJKL-MNOP\n");
+        dir.Write("public.key", rsa.ExportSubjectPublicKeyInfoPem());
+        dir.Write("cert-only.key", cert.ExportCertificatePem());
+        dir.Write("id_rsa.pub", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test@host\n"); // a public key, not a key file
+
+        var result = Scan(dir.Path);
+        Assert.Empty(result.Findings);
+        Assert.Equal(5, result.CertificateFiles); // the .key files are read, then skipped
+    }
+
+    [Fact]
+    public void Pqc041_key_file_contents_never_reach_console_cbom_or_sarif()
+    {
+        using var dir = new TempDir();
+        using var rsa = RSA.Create(2048);
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string pem = rsa.ExportPkcs8PrivateKeyPem();
+        byte[] der = ec.ExportPkcs8PrivateKey();
+        string openSsh = OpenSshPrivateKey("ssh-ed25519");
+        dir.Write("tls.key", pem);
+        dir.Write("device.key", der);
+        dir.Write("id_ed25519", openSsh);
+
+        var result = Scan(dir.Path);
+        Assert.Equal(3, result.Findings.Count);
+
+        byte[] scalar = ec.ExportParameters(includePrivateParameters: true).D!;
+        var secrets = new[] { pem, openSsh }
+            .SelectMany(c => c.Split('\n'))
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0 && !l.StartsWith("-----", StringComparison.Ordinal))
+            .Concat([Convert.ToBase64String(der), Convert.ToHexString(der), Convert.ToBase64String(scalar), Convert.ToHexString(scalar)])
+            .ToList();
+        string[] reports = [ConsoleText(result), JsonText(Cbom(result)), JsonText(SarifWriter.Create(result, null))];
+        Assert.All(reports, report => Assert.All(secrets, secret =>
+            Assert.DoesNotContain(secret, report, StringComparison.OrdinalIgnoreCase))); // hex in either case
+    }
+
     // ---- CBOM ----
 
     [Fact]
@@ -263,8 +421,30 @@ public class CertificateTests
 
         var privateKey = Assert.Single(components, c => c["cryptoProperties"]!["relatedCryptoMaterialProperties"]?["type"]?.ToString() == "private-key");
         var privateMaterial = privateKey["cryptoProperties"]!["relatedCryptoMaterialProperties"]!.AsObject();
-        Assert.Equal(["type", "format"], privateMaterial.Select(p => p.Key)); // never a value
+        Assert.Equal(["type", "algorithmRef", "format"], privateMaterial.Select(p => p.Key)); // never a value
         Assert.Equal("PKCS#8", (string)privateMaterial["format"]!);
+        var privateAlgorithm = Assert.Single(components, c => (string)c["bom-ref"]! == (string)privateMaterial["algorithmRef"]!);
+        Assert.Equal("RSA", (string)privateAlgorithm["name"]!); // PKCS#8 names the algorithm, not the key size
+    }
+
+    [Fact]
+    public void Cbom_private_key_in_a_key_file_points_at_its_algorithm()
+    {
+        using var dir = new TempDir();
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        dir.Write("device.key", ec.ExportPkcs8PrivateKey());
+
+        var components = JsonNode.Parse(Cbom(Scan(dir.Path)))!["components"]!.AsArray().Select(c => c!.AsObject()).ToList();
+        var privateKey = Assert.Single(components, c => (string)c["cryptoProperties"]!["assetType"]! == "related-crypto-material");
+        var material = privateKey["cryptoProperties"]!["relatedCryptoMaterialProperties"]!.AsObject();
+        Assert.Equal(["type", "algorithmRef", "format"], material.Select(p => p.Key));
+        Assert.Equal(("private-key", "PKCS#8"), ((string)material["type"]!, (string)material["format"]!));
+        Assert.Equal("Private key (ECDSA P-256, PKCS#8)", (string)privateKey["name"]!);
+
+        var algorithm = Assert.Single(components, c => (string)c["bom-ref"]! == (string)material["algorithmRef"]!);
+        Assert.Equal(("ECDSA P-256", "algorithm"), ((string)algorithm["name"]!, (string)algorithm["cryptoProperties"]!["assetType"]!));
+        Assert.Equal("device.key", (string)algorithm["evidence"]!["occurrences"]![0]!["location"]!);
+        Assert.Contains(algorithm["properties"]!.AsArray(), p => (string)p!["name"]! == "pqcscan:rule" && (string)p["value"]! == "PQC041");
     }
 
     [Fact]

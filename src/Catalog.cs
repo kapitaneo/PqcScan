@@ -641,9 +641,10 @@ public static partial class Catalog
         ("Get-PfxCertificate", new Regex(@"\bGet-PfxCertificate\b", ScriptRegex)),
         ("Import-PfxCertificate", new Regex(@"\bImport-PfxCertificate\b", ScriptRegex)),
         // Key-holding stores (My) and -CodeSigningCert. Trust stores (Root, CA, AuthRoot, TrustedPublisher) hold public certificates only.
-        // -CertStoreLocation is where New-SelfSignedCertificate and Import-PfxCertificate put a certificate, not a load.
+        // -CertStoreLocation, also as a hashtable key ('CertStoreLocation' = ..., $p['CertStoreLocation'] = ...), is where
+        // New-SelfSignedCertificate and Import-PfxCertificate put a certificate, not a load.
         ("Cert:\\ store", new Regex(
-            @"\bCert:(?<!CertStoreLocation\s*[=:]?\s*['""]?Cert:)(?<!\bImport-PfxCertificate\b[^;|]*Cert:)[\\/]+(?:CurrentUser|LocalMachine)[\\/]+My\b|-CodeSigningCert\b", ScriptRegex)),
+            @"\bCert:(?<!CertStoreLocation(?:['""]?\s*(?:\]\s*)?[=:]\s*|\s+)?['""]?Cert:)(?<!\bImport-PfxCertificate\b[^;|]*Cert:)[\\/]+(?:CurrentUser|LocalMachine)[\\/]+My\b|-CodeSigningCert\b", ScriptRegex)),
     ];
 
     /// <summary>CMS EnvelopedData with an RSA document-encryption certificate.</summary>

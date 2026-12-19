@@ -223,6 +223,125 @@ public class ScriptTests
         Assert.Contains(f.Notes, n => n.Contains("the key algorithm is not known here"));
     }
 
+    [Theory]
+    [InlineData("@{ 'KeyAlgorithm' = 'RSA'; 'KeyLength' = 4096 }", "RSA-4096")]
+    [InlineData("@{ \"KeyAlgorithm\" = \"ECDSA_nistP384\" }", "ECDSA P-384")]
+    [InlineData("@{ \"KeyAlgorithm\" = 'RSA'; KeyLength = \"3072\" }", "RSA-3072")]
+    [InlineData("@{'KeyAlgorithm'='ECDSA_nistP384';\"Subject\"='CN=A'}", "ECDSA P-384")]
+    [InlineData("[ordered]@{\n  'Subject' = 'CN=A'\n  KeyAlgorithm = \"RSA\"\n  \"KeyLength\" = 4096\n}", "RSA-4096")]
+    [InlineData("@{}\n$params.'KeyAlgorithm' = 'RSA'\n$params.\"KeyLength\" = 4096", "RSA-4096")]
+    [InlineData("@{ 'Subject' = 'CN=A' }\n$params += @{ 'KeyAlgorithm' = 'ECDSA_nistP256' }", "ECDSA P-256")]
+    // Text that looks like a key or a brace, inside a string, and a key of a nested hashtable.
+    [InlineData("@{ 'Subject' = 'CN=A; KeyLength = 1024 }'; 'KeyLength' = 4096 }", "RSA-4096")]
+    [InlineData("@{ Subject = 'CN=A }'; KeyAlgorithm = 'ECDSA_nistP384' }", "ECDSA P-384")]
+    [InlineData("@{ 'Extra' = @{ 'KeyLength' = 1024 }; 'KeyLength' = 4096 }", "RSA-4096")]
+    [InlineData("@{ KeyLength = 4096; Extra = @{ KeyLength = 1024 } }", "RSA-4096")]
+    [InlineData("@{\n  Subject = @'\nCN=It's A; KeyLength = 1024 }\n'@\n  'KeyAlgorithm' = 'ECDSA_nistP256'\n}", "ECDSA P-256")]
+    public void Pqc033_quoted_hashtable_keys_are_followed(string table, string asset)
+    {
+        var f = Assert.Single(ScanScript($"$params = {table}\nNew-SelfSignedCertificate @params\n"));
+        Assert.Equal(("PQC033", "keygen", asset), (f.RuleId, f.Function, f.AssetName));
+        Assert.DoesNotContain(f.Notes, n => n.Contains("default RSA-2048"));
+    }
+
+    /// <summary>From bitwarden/server, dev/create_certificates_windows.ps1.</summary>
+    [Fact]
+    public void Pqc033_quoted_keys_with_a_store_location_are_one_finding()
+    {
+        var f = Assert.Single(ScanScript("""
+            $params = @{
+                'KeyAlgorithm' = 'RSA';
+                'KeyLength' = 4096;
+                'NotAfter' = (Get-Date).AddDays(3650);
+                'CertStoreLocation' = 'Cert:\CurrentUser\My';
+            };
+
+            $params['Subject'] = 'CN=Demo';
+            New-SelfSignedCertificate @params;
+
+            """));
+        Assert.Equal(("RSA-4096", 9, "keygen"), (f.AssetName, f.Line, f.Function));
+        Assert.Empty(f.Notes);
+    }
+
+    [Theory]
+    [InlineData("'Type' = 'CodeSigningCert'")]
+    [InlineData("\"Type\" = \"CodeSigningCert\"")]
+    public void Pqc033_quoted_type_key_gives_the_purpose(string entry)
+    {
+        var f = Assert.Single(ScanScript($"$params = @{{ {entry} }}\nNew-SelfSignedCertificate @params\n"));
+        Assert.Contains("certificate purpose: Code signing", f.Notes);
+    }
+
+    [Theory]
+    [InlineData("'TimestampServer' = 'http://ts.example.test'")]
+    [InlineData("\"TimestampServer\" = \"http://ts.example.test\"")]
+    public void Pqc033_quoted_timestamp_server_key_is_noted(string entry)
+    {
+        var f = Assert.Single(ScanScript($"$sig = @{{ 'FilePath' = 'app.exe'; {entry} }}\nSet-AuthenticodeSignature @sig -Certificate $cert\n"));
+        Assert.Contains(Catalog.TimestampNote, f.Notes);
+    }
+
+    [Theory]
+    [InlineData("$params = @{ 'CertStoreLocation' = 'Cert:\\CurrentUser\\My' }")]
+    [InlineData("$params = @{ \"CertStoreLocation\" = \"Cert:\\LocalMachine\\My\" }")]
+    [InlineData("$params = @{'CertStoreLocation'='Cert:\\CurrentUser\\My'}")]
+    [InlineData("$params = @{}\n$params['CertStoreLocation'] = 'Cert:\\CurrentUser\\My'")]
+    [InlineData("$params = @{}\n$params[ \"CertStoreLocation\" ] = \"Cert:\\CurrentUser\\My\"")]
+    [InlineData("$params = @{}\n$params.CertStoreLocation = 'Cert:\\CurrentUser\\My'")]
+    [InlineData("$params = @{}\n$params.'CertStoreLocation' = 'Cert:\\CurrentUser\\My'")]
+    public void Pqc033_a_store_location_key_is_not_a_certificate_load(string text)
+    {
+        var f = Assert.Single(ScanScript(text + "\nNew-SelfSignedCertificate @params\n"));
+        Assert.Equal("keygen", f.Function);
+    }
+
+    /// <summary>-Signer and -CloneCert name a certificate that exists already: still a load.</summary>
+    [Theory]
+    [InlineData("Signer")]
+    [InlineData("'Signer'")]
+    [InlineData("'CloneCert'")]
+    public void Pqc033_a_splatted_signer_or_cloned_certificate_is_a_load(string key)
+    {
+        var findings = ScanScript($"$params = @{{ {key} = 'Cert:\\LocalMachine\\My\\0123' }}\nNew-SelfSignedCertificate @params\n");
+        Assert.Equal([("other", 1), ("keygen", 2)], findings.Select(f => (f.Function, f.Line)));
+    }
+
+    [Theory]
+    [InlineData("$params = @{ $name = 'ECDSA_nistP256' }")]
+    [InlineData("$params = @{ \"$name\" = 'ECDSA_nistP256' }")]
+    [InlineData("$params = @{ ('Key' + 'Algorithm') = 'ECDSA_nistP256' }")]
+    [InlineData("$params = @{ 'Subject' = 'CN=A' } + $extra")]
+    [InlineData("$params = @{ Subject = 'CN=A' }\n$params[$name] = 'ECDSA_nistP256'")]
+    [InlineData("$params = @{ Subject = 'CN=A' }\n$params.$name = 'ECDSA_nistP256'")]
+    [InlineData("$params = @{ Subject = 'CN=A' }\n$params.Add('KeyAlgorithm', 'ECDSA_nistP256')")]
+    [InlineData("$params = @{ Subject = 'CN=A' }\n$params += @{ $name = 'ECDSA_nistP256' }")]
+    public void Pqc033_hashtable_keys_that_cannot_be_read_do_not_claim_the_default_key(string text)
+    {
+        var f = Assert.Single(ScanScript(text + "\nNew-SelfSignedCertificate @params\n"));
+        Assert.Equal((Catalog.CodeSigning, (string?)null, "keygen"), (f.Family, f.Parameter, f.Function));
+        Assert.Contains(f.Notes, n => n.Contains("the key algorithm is not known here"));
+    }
+
+    [Fact]
+    public void Pqc033_a_known_algorithm_with_unread_keys_has_no_default_size()
+    {
+        var f = Assert.Single(ScanScript("$params = @{ 'KeyAlgorithm' = 'RSA'; $name = 4096 }\nNew-SelfSignedCertificate @params\n"));
+        Assert.Equal((Catalog.Rsa, (string?)null), (f.Family, f.Parameter));
+    }
+
+    /// <summary>Every key was read and none sets the key: the cmdlet's default applies.</summary>
+    [Theory]
+    [InlineData("@{}")]
+    [InlineData("@{ 'Subject' = 'CN=A'; \"DnsName\" = 'a.test' }")]
+    [InlineData("@{\n  DnsName = 'a.test',\n    'b.test'\n  'NotAfter' = (Get-Date).AddYears(1)\n  TextExtension = @(\n    '2.5.29.37={text}1.3.6.1.5.5.7.3.3'\n  )\n  FriendlyName =\n    \"It's $($x.Name) \"\"A\"\"\"\n}")]
+    [InlineData("@{ Subject = 'CN=A'; Extra = @{ KeyLength = 1024 } }")]
+    public void Pqc033_a_hashtable_without_key_settings_keeps_the_default_key(string table)
+    {
+        var f = Assert.Single(ScanScript($"$params = {table}\nNew-SelfSignedCertificate @params\n"));
+        Assert.Equal("RSA-2048", f.AssetName);
+    }
+
     // ---- files ----
 
     [Fact]

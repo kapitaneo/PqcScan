@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files in hidden folders are scanned. On Linux and macOS every dot-folder counts as hidden, so `.github/workflows`
   and `.ssh` were skipped there but not on Windows.
 - Excluded folders such as `.git` and `node_modules` are no longer read before being left out.
+- PQC033: splatted hashtables with quoted keys (`'KeyAlgorithm' = 'RSA'`) are read, and their `'CertStoreLocation'` is
+  not a certificate load. When a key cannot be read, `New-SelfSignedCertificate` no longer claims the default RSA-2048.
 
 ## [0.3.0] - 2026-12-09
 

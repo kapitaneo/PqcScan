@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -66,15 +67,21 @@ public sealed class Scanner(ScanOptions options)
             throw new DirectoryNotFoundException($"Path not found: {root}");
 
         var excluded = DefaultExcludedDirs.Concat(options.Exclude).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var enumeration = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
 
-        foreach (string file in Directory.EnumerateFiles(root, "*", enumeration))
+        // Hidden files are scanned: on Linux and macOS every dot-folder counts as hidden, e.g. .github/workflows.
+        // Excluded folders are not entered at all, as .git can hold very many files.
+        var enumeration = new EnumerationOptions
         {
-            string relative = Path.GetRelativePath(root, file);
-            var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (segments[..^1].Any(excluded.Contains)) continue;
-            yield return file;
-        }
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System,
+        };
+        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), enumeration)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !excluded.Contains(entry.FileName.ToString()),
+        };
+        foreach (string file in files) yield return file;
     }
 
     private static bool IsScannableJson(string file)

@@ -5,7 +5,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace PqcScan;
 
 /// <summary>
-/// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner.
+/// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner,
+/// signing and build scripts to ScriptScanner.
 /// All C# files go into one compilation referencing the running .NET runtime, so calls into
 /// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
 /// BouncyCastle, NSec) are not referenced and are matched by name instead.
@@ -35,18 +36,20 @@ public sealed class Scanner(ScanOptions options)
         var jsonFiles = files.Where(IsScannableJson).ToList();
 
         var certificateFiles = files.Where(CertificateScanner.IsCertificateOrKeyFile).ToList();
+        var scriptFiles = files.Where(ScriptScanner.IsScriptFile).ToList();
 
         var findings = new List<Finding>();
         findings.AddRange(ScanCSharp(root, csFiles));
         findings.AddRange(ScanJson(root, jsonFiles));
         findings.AddRange(CertificateScanner.Scan(certificateFiles, file => Relative(root, file)));
+        findings.AddRange(ScriptScanner.Scan(scriptFiles, file => Relative(root, file)));
 
         var ordered = Profiles.Apply(findings, options.Profile)
             .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId))
             .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
             .ToList();
 
-        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count);
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count, scriptFiles.Count);
     }
 
     // ---------------- files ----------------

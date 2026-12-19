@@ -76,7 +76,7 @@ public static class Profiles
     /// </summary>
     public static string? Cnsa2Category(Finding finding)
     {
-        if (finding.Kind == AssetKind.PrivateKey) return null;
+        if (finding.Kind is AssetKind.PrivateKey or AssetKind.Secret) return null;
         if (finding.Kind == AssetKind.Certificate) return "Certificates";
         if (finding.Kind == AssetKind.Protocol) return "Key establishment"; // TLS versions decide the key exchange
         var (family, _) = Catalog.Underlying(finding.Family, finding.Parameter);

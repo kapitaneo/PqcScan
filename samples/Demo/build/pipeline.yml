@@ -1,0 +1,7 @@
+# Demo pipeline for PqcScan: signs the NuGet package with a password from a secret variable.
+steps:
+  - script: dotnet pack src/Demo.csproj -c Release -o out
+    displayName: Pack
+
+  - script: dotnet nuget sign out/*.nupkg --certificate-path $(SigningCertificate.secureFilePath) --certificate-password $(SigningPassword) --timestamper http://timestamp.example.test
+    displayName: Sign code

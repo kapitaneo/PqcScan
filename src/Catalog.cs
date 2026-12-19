@@ -79,8 +79,21 @@ public static partial class Catalog
         "Private key committed to the repository: anyone with a copy can sign or decrypt as its owner. " +
         "Remove it from the history, rotate the key, and load keys from a secret store or HSM.");
 
+    // ---- Signing and build scripts (PQC033) and plain-text PFX passwords (PQC042) ----
+
+    /// <summary>A code-signing step in a script: the algorithm comes from the certificate, so the parameter stays unknown.</summary>
+    public static readonly AlgorithmFamily CodeSigning = new("CodeSigning", "PQC033", "Code signing", QuantumStatus.Vulnerable, "signature",
+        "Signing scripts use certificates with RSA or ECDSA keys today. Inventory the certificates they load, " +
+        "and plan ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) signing as your CA and the signing tools support it.",
+        Usage: "code signing");
+
+    /// <summary>Not a quantum finding: a secret-handling one. Vulnerable so that profiles keep its severity.</summary>
+    public static readonly AlgorithmFamily PfxPassword = new("PfxPassword", "PQC042", "PFX password", QuantumStatus.Vulnerable, "other",
+        "A certificate password written in plain text: anyone who can read the script can use the signing key. " +
+        "Move it to a secret store or pipeline secret, and rotate the certificate if the script was ever shared.");
+
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms, CodeSigning, PfxPassword];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -177,10 +190,22 @@ public static partial class Catalog
         Cnsa2Recommendation:
         "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956).");
 
+    public static readonly Rule SigningScripts = new("PQC033", "Signing scripts",
+        "Signing and build scripts sign with, load or create certificates whose keys are RSA or ECDSA today. " +
+        "Inventory those certificates (PQC040) and plan ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) signing as your " +
+        "CA and the signing tools support it. The timestamp authority signs with RSA/ECDSA too.",
+        Cnsa2Recommendation:
+        "CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87, as your CA and " +
+        "the signing tools support it. Use SHA-384 or SHA-512 digests.");
+
+    public static readonly Rule PlainTextPasswords = new("PQC042", "PFX password", PfxPassword.Recommendation);
+
     public static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>(StringComparer.Ordinal)
     {
         [DataProtectionKeys.Id] = DataProtectionKeys,
+        [SigningScripts.Id] = SigningScripts,
         [Certificates.Id] = Certificates,
+        [PlainTextPasswords.Id] = PlainTextPasswords,
     };
 
     // ---- Rule descriptions for SARIF (shortDescription, fullDescription, precision) ----
@@ -209,10 +234,14 @@ public static partial class Catalog
                 "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
             ["PQC032"] = ("CMS/PKCS#7 signing",
                 "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable.", "high"),
+            ["PQC033"] = ("Code signing in scripts",
+                "Signing and build scripts (PowerShell, YAML pipelines, MSBuild, batch files) that sign code, load or create certificates, or encrypt with Protect-CmsMessage. Matched by name in script text.", "medium"),
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
                 "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints.", "high"),
             ["PQC041"] = ("Private key in the repository",
                 "Private key material committed to the repository: a PEM private key block, a DER PKCS#8 key in a .key file, an OpenSSH private key or a PKCS#12 file.", "high"),
+            ["PQC042"] = ("PFX password in plain text",
+                "A certificate password written as a literal in a signing script (signtool /p, ConvertTo-SecureString -AsPlainText, nuget sign --certificate-password). A secret-handling finding, not a quantum one. The value is never printed.", "medium"),
             ["PQC050"] = ("AES key below 256 bits",
                 "An explicit AES key size below 256 bits. Not quantum-vulnerable, but CNSA 2.0 requires AES-256.", "high"),
             ["PQC051"] = ("SHA-1 or SHA-256",
@@ -556,6 +585,108 @@ public static partial class Catalog
         ["SignerInfo.CheckSignature"] = "verify",
     };
 
+    // ---- Signing and build scripts (PQC033, PQC042): line-based, case-insensitive ----
+
+    /// <summary>Script files and how their comments and line continuations are written.</summary>
+    public static readonly IReadOnlyDictionary<string, ScriptLanguage> ScriptExtensions =
+        new Dictionary<string, ScriptLanguage>(StringComparer.OrdinalIgnoreCase)
+        {
+            [".ps1"] = ScriptLanguage.PowerShell,
+            [".psm1"] = ScriptLanguage.PowerShell,
+            [".psd1"] = ScriptLanguage.PowerShell,
+            [".yml"] = ScriptLanguage.Yaml,
+            [".yaml"] = ScriptLanguage.Yaml,
+            [".props"] = ScriptLanguage.MsBuild,
+            [".targets"] = ScriptLanguage.MsBuild,
+            [".cmd"] = ScriptLanguage.Batch,
+            [".bat"] = ScriptLanguage.Batch,
+        };
+
+    private const RegexOptions ScriptRegex = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+
+    /// <summary>Commands that sign code or packages. The algorithm comes from the certificate, so it stays unknown.</summary>
+    public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> SigningCommands =
+    [
+        ("Set-AuthenticodeSignature", new Regex(@"\bSet-AuthenticodeSignature\b", ScriptRegex)),
+        ("signtool sign", new Regex(@"\bsigntool(?:\.exe)?""?\s+sign\b", ScriptRegex)),
+        ("AzureSignTool sign", new Regex(@"\bAzureSignTool(?:\.exe)?\s+sign\b", ScriptRegex)),
+        ("dotnet nuget sign", new Regex(@"\bdotnet\s+nuget\s+sign\b", ScriptRegex)),
+        ("nuget sign", new Regex(@"(?<!\bdotnet\s+)\bnuget(?:\.exe)?\s+sign\b", ScriptRegex)),
+        // .NET Foundation Sign CLI: only with a subcommand, so a step named "Sign code" is not a match.
+        ("sign code", new Regex(@"(?:^|[\s;&|""'])sign\s+code\s+(?:azure-key-vault|certificate-store|trusted-signing|artifact-signing)\b", ScriptRegex)),
+    ];
+
+    public const string SigningAlgorithmNote = "the algorithm comes from the signing certificate and is not known here";
+
+    /// <summary>Loads of a certificate with its private key: not signing by themselves.</summary>
+    public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> CertificateLoads =
+    [
+        ("X509Certificate2", new Regex(
+            @"\[(?:System\.)?(?:Security\.)?(?:Cryptography\.)?(?:X509Certificates\.)?X509Certificate2\]::new\s*\(" +
+            @"|\bNew-Object\s+(?:-TypeName\s+)?(?:System\.)?(?:Security\.)?(?:Cryptography\.)?(?:X509Certificates\.)?X509Certificate2\b", ScriptRegex)),
+        ("Get-PfxCertificate", new Regex(@"\bGet-PfxCertificate\b", ScriptRegex)),
+        // Key-holding stores (My) and -CodeSigningCert. Trust stores (Root, CA, AuthRoot, TrustedPublisher) hold public certificates only.
+        // -CertStoreLocation is where New-SelfSignedCertificate puts a new certificate, not a load.
+        ("Cert:\\ store", new Regex(@"(?<!CertStoreLocation\s*=?\s*['""]?)\bCert:[\\/]+(?:CurrentUser|LocalMachine)[\\/]+My\b|-CodeSigningCert\b", ScriptRegex)),
+    ];
+
+    /// <summary>CMS EnvelopedData with an RSA document-encryption certificate.</summary>
+    public static readonly IReadOnlyList<(string Symbol, string Function, Regex Pattern)> CmsEncryption =
+    [
+        ("Protect-CmsMessage", "encrypt", new Regex(@"\bProtect-CmsMessage\b", ScriptRegex)),
+        ("Unprotect-CmsMessage", "decrypt", new Regex(@"\bUnprotect-CmsMessage\b", ScriptRegex)),
+    ];
+
+    public const string CmsEncryptionNote = "CMS EnvelopedData: RSA key transport, exposed to harvest-now-decrypt-later";
+
+    /// <summary>Timestamp options. The second value says the option is signtool's legacy /t.</summary>
+    public static readonly Regex TimestampOption = new(
+        @"(?:^|\s)(?:/tr|-tr|/t(?<legacy>)|--timestamper|-Timestamper|-TimestampServer)(?=[\s:]|$)", ScriptRegex);
+
+    public const string TimestampNote = "the timestamp authority signs with RSA/ECDSA too";
+    public const string LegacyTimestampNote = "signtool /t is the legacy Authenticode timestamp: prefer /tr with /td";
+
+    /// <summary>signtool and AzureSignTool file (/fd) and timestamp (/td) digests; nuget --hash-algorithm.</summary>
+    public static readonly Regex DigestOption = new(
+        @"(?:^|\s)(?<option>[/-]fd|[/-]td|--hash-algorithm|-HashAlgorithm)\s+[""']?(?<digest>sha-?(?:1|256|384|512))\b", ScriptRegex);
+
+    public const string WeakDigestNote = "SHA-1 is weak today: collisions are practical";
+
+    public static readonly Regex NewSelfSignedCertificate = new(@"\bNew-SelfSignedCertificate\b", ScriptRegex);
+
+    /// <summary>New-SelfSignedCertificate -Type values and the purpose labels of PQC040.</summary>
+    public static readonly IReadOnlyDictionary<string, string> SelfSignedCertificateTypes =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CodeSigningCert"] = "Code signing",
+            ["SSLServerAuthentication"] = "TLS server",
+            ["DocumentEncryptionCert"] = "Document encryption",
+            ["DocumentEncryptionCertLegacyCsp"] = "Document encryption",
+        };
+
+    /// <summary>The cmdlet's key when neither -KeyAlgorithm nor -KeyLength is given (and no -CloneCert).</summary>
+    public const string SelfSignedDefaultRsaBits = "2048";
+
+    /// <summary>
+    /// PFX passwords written as literals. Group "value" is the secret; it is masked before any finding is made.
+    /// A value that is a variable ($env:X, $(X), ${{ secrets.X }}, %X%, $X) is not a literal and is skipped.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> PasswordLiterals =
+    [
+        ("signtool /p", new Regex(@"\bsigntool(?:\.exe)?""?\s+sign\b.*?\s/p\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)'|(?<value>[^\s""']+))", ScriptRegex)),
+        ("ConvertTo-SecureString -AsPlainText", new Regex(
+            @"\bConvertTo-SecureString\s+(?:-String\s+)?(?:""(?<value>[^""]*)""|'(?<value>[^']*)')(?=.*-AsPlainText\b)", ScriptRegex)),
+        ("ConvertTo-SecureString -AsPlainText", new Regex(
+            @"\bConvertTo-SecureString\b(?=.*-AsPlainText\b).*?-String\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)')", ScriptRegex)),
+        ("--certificate-password", new Regex(
+            @"(?:--certificate-password|-CertificatePassword)\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)'|(?<value>[^\s""']+))", ScriptRegex)),
+    ];
+
+    /// <summary>Text that makes a password value a variable or expression, not a literal.</summary>
+    public static readonly Regex PasswordVariable = new(@"^\$|^%[^%]+%$|\$\(|\$\{\{|\$env:", ScriptRegex);
+
+    public const string SecretMask = "***";
+
     // ---- Static members: Microsoft.IdentityModel SecurityAlgorithms, NSec algorithms ----
 
     public static readonly IReadOnlyDictionary<string, (AlgorithmFamily Family, string Parameter, string Function)> SecurityAlgorithmsMembers =
@@ -898,6 +1029,7 @@ public static partial class Catalog
         [Ssh] = "ML-KEM-1024 key exchange and ML-DSA-87 keys as your SSH implementation adds them (CNSA 2.0); " +
                 "until then ecdsa-sha2-nistp384 keys (CNSA 1.0).",
         [Cms] = "ML-DSA-87 signers (CNSA 2.0); LMS or XMSS for firmware and software signing (NIST SP 800-208).",
+        [CodeSigning] = "CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87, as your CA and the signing tools support it.",
     };
 
     /// <summary>Rows of the "CNSA 2.0 readiness" summary: category and what CNSA 2.0 requires there.</summary>

@@ -20,6 +20,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     component's `pqcscan:recommendation`.
   - Notes for the Microsoft lifetime signing EKU and for RSA keys with `keyEncipherment`.
 - `samples/Demo/certs/demo-codesign-rsa3072.crt`: a public code-signing certificate (no key).
+- PQC033: signing and build scripts: `*.ps1`, `*.psm1`, `*.psd1`, `*.yml`, `*.yaml`, `*.props`, `*.targets`,
+  `*.cmd`, `*.bat`, matched line by line, case-insensitively.
+  - Signing commands (High, `sign`): `Set-AuthenticodeSignature`, `signtool sign`, `AzureSignTool sign`,
+    `dotnet nuget sign`, `nuget sign`, `sign code` (.NET Foundation Sign CLI). The algorithm comes from the
+    certificate, so it stays unknown.
+  - Certificate loads (High, `other`): `X509Certificate2` (`::new`, `New-Object`), `Get-PfxCertificate`,
+    `Cert:\` paths to `My` stores and `-CodeSigningCert`. Trust stores are skipped.
+  - `New-SelfSignedCertificate`: the key from `-KeyAlgorithm` and `-KeyLength` (RSA-2048 when neither is
+    given), the purpose from `-Type`.
+  - `Protect-CmsMessage` / `Unprotect-CmsMessage`: Critical, RSA key transport.
+  - Notes for timestamp servers (the timestamp authority signs with RSA/ECDSA too), signtool's legacy `/t`,
+    and `/fd` / `/td` digests, with SHA-1 noted as weak. In `--profile cnsa2`, SHA-1 and SHA-256 digests are
+    PQC051, as in C#.
+  - Comments are skipped. PowerShell backtick and batch caret continuations are joined, keeping the first
+    line's number. Splatted hashtables are followed.
+- PQC042: PFX passwords written in plain text (Critical): `signtool /p`, `ConvertTo-SecureString -AsPlainText`,
+  `nuget sign --certificate-password`. Variables are not flagged. A secret-handling finding, not a quantum one.
+  The value is replaced with `***` before any finding is made, so it appears in no report.
+- CBOM: a related-crypto-material component of type `password`, without a value, for each PQC042 finding.
+- `samples/Demo/build/`: a signing module and a pipeline.
+
+### Changed
+
+- The console header counts script files.
 
 ## [0.3.0] - 2026-12-09
 

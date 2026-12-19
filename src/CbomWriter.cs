@@ -8,7 +8,7 @@ namespace PqcScan;
 /// component per algorithm and parameter set, with every place it occurs as evidence.
 /// Certificate files add a certificate component, its subject public key (related-crypto-material
 /// pointing at the algorithm) and its signature algorithm; private keys add a related-crypto-material
-/// component without a value; TLS versions enabled in code add protocol components.
+/// component without a value, as do passwords written in plain text; TLS versions enabled in code add protocol components.
 /// </summary>
 public static class CbomWriter
 {
@@ -89,6 +89,10 @@ public static class CbomWriter
         foreach (var f in result.Findings.Where(f => f.Kind == AssetKind.PrivateKey))
         {
             components.Add(PrivateKey(f, result.Profile));
+        }
+        foreach (var f in result.Findings.Where(f => f.Kind == AssetKind.Secret))
+        {
+            components.Add(Password(f, result.Profile));
         }
 
         var metadata = new JsonObject
@@ -278,6 +282,23 @@ public static class CbomWriter
                 Property("pqcscan:recommendation", Profiles.Recommendation(f.Family, profile))),
         };
     }
+
+    /// <summary>A password written in plain text (PQC042): where it is, never its value.</summary>
+    private static JsonObject Password(Finding f, Profile profile) => new()
+    {
+        ["type"] = "cryptographic-asset",
+        ["bom-ref"] = $"crypto/password/{FileRef(f)}",
+        ["name"] = f.AssetName,
+        ["cryptoProperties"] = new JsonObject
+        {
+            ["assetType"] = "related-crypto-material",
+            ["relatedCryptoMaterialProperties"] = new JsonObject { ["type"] = "password" },
+        },
+        ["evidence"] = Evidence([f]),
+        ["properties"] = new JsonArray(
+            Property("pqcscan:rule", f.RuleId),
+            Property("pqcscan:recommendation", Profiles.Recommendation(f.Family, profile))),
+    };
 
     // ---------------- helpers ----------------
 

@@ -36,6 +36,9 @@ public sealed record AlgorithmFamily(
 /// </summary>
 public sealed record Rule(string Id, string Title, string Recommendation, string? Cnsa2Recommendation = null);
 
+/// <summary>How a script file writes comments and line continuations (PQC033, PQC042).</summary>
+public enum ScriptLanguage { PowerShell, Yaml, MsBuild, Batch }
+
 /// <summary>What a finding is about; decides how the CBOM records it.</summary>
 public enum AssetKind
 {
@@ -50,6 +53,9 @@ public enum AssetKind
 
     /// <summary>A protocol version enabled in code (PQC030); Parameter is the version, e.g. "TLS 1.2".</summary>
     Protocol,
+
+    /// <summary>A secret written in plain text, e.g. a PFX password in a signing script (PQC042). The value is never kept.</summary>
+    Secret,
 }
 
 /// <summary>
@@ -120,6 +126,7 @@ public sealed record Finding(
         AssetKind.Certificate => "certificate",
         AssetKind.PrivateKey => "in repository",
         AssetKind.Protocol => "enabled",
+        AssetKind.Secret => "in plain text",
         _ => Function,
     };
 
@@ -135,4 +142,5 @@ public sealed record ScanResult(
     int JsonFiles,
     IReadOnlyList<Finding> Findings,
     Profile Profile = Profile.Nist,
-    int CertificateFiles = 0);
+    int CertificateFiles = 0,
+    int ScriptFiles = 0);

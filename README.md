@@ -82,8 +82,10 @@ in a variable, or in Windows PowerShell 5.1 before `>`, run:
 | PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols`, `ServicePointManager.SecurityProtocol` (with a note: on .NET Core and later it affects only `HttpWebRequest`, `WebClient` and `FtpWebRequest`); in JSON config, `Kestrel:EndpointDefaults:SslProtocols`, `Kestrel:Endpoints:<name>:SslProtocols` and their `Sni:<host>` overrides |
 | PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
 | PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
-| PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Notes certificates valid past 2030 |
+| PQC033 | Code signing in scripts | High (signing, certificate loads, certificate creation); Critical (`Protect-CmsMessage`) | `*.ps1`, `*.psm1`, `*.psd1`, `*.yml`, `*.yaml`, `*.props`, `*.targets`, `*.cmd`, `*.bat`: `Set-AuthenticodeSignature`, `signtool sign`, `AzureSignTool sign`, `dotnet nuget sign`, `nuget sign`, `sign code` (.NET Foundation Sign CLI); certificate loads (`X509Certificate2` `::new` / `New-Object`, `Get-PfxCertificate`, `Import-PfxCertificate`, `Cert:\...\My`, `-CodeSigningCert`; trust stores are skipped); `New-SelfSignedCertificate` with its key algorithm and size (RSA-2048 when neither is given); `Protect-CmsMessage` / `Unprotect-CmsMessage` (RSA key transport). Notes timestamp servers and signtool `/fd` / `/td` digests. Comments are skipped, PowerShell backtick continuations and splatting are followed |
+| PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Shows each certificate's purpose from Extended Key Usage, Key Usage and Basic Constraints (`Code signing`, `TLS server`, `CA`, `any purpose (no EKU)`...), with its own advice for code signing. Notes certificates valid past 2030, the Microsoft lifetime signing EKU and RSA keys allowed to encrypt keys (`keyEncipherment`) |
 | PQC041 | Private keys | Critical; inventory if the key is ML-DSA, ML-KEM or SLH-DSA | PEM private key blocks in those files and in `*.key`, DER PKCS#8 in `*.key`, OpenSSH keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`). The algorithm comes from the PEM label, the PKCS#8 AlgorithmIdentifier or the OpenSSH public key. `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
+| PQC042 | PFX password in plain text | Critical | A certificate password written as a literal: `signtool /p "..."`, `ConvertTo-SecureString "..." -AsPlainText` (also with the value piped in), `nuget sign --certificate-password` / `-CertificatePassword`, `sign code certificate-store --password`, the second argument of `X509Certificate2`. Variables (`$env:X`, `$(X)`, `${{ secrets.X }}`, `%X%`, `%1`) are not flagged. **A secret-handling finding, not a quantum one.** These values are shown as `***`, and so are the values of other options and variables named like a secret (`-kvs`, `--api-key`, `$password = '...'`) in the source line of any script finding |
 | PQC050 | AES below 256 bits | Medium, `cnsa2` only | `aes.KeySize = 128`, `new AesCng { KeySize = 192 }` |
 | PQC051 | SHA-1, SHA-256 | Medium, `cnsa2` only | `SHA256.HashData`, `SHA1.Create()`, `HashAlgorithmName.SHA256`, `HMACSHA256` |
 | PQC100–103 | ML-KEM, ML-DSA, SLH-DSA, Composite ML-DSA | Safe; Medium in `cnsa2` outside CNSA 2.0 | .NET 10 `System.Security.Cryptography` PQC types, JOSE `"ML-DSA-65"` |
@@ -237,7 +239,13 @@ Alerts appear under **Security → Code scanning**.
 
 ## Limitations
 
-- C#, JSON and certificate/key files only: no VB.NET, F#, Razor or XML config.
+- C#, JSON, certificate/key files and signing/build scripts (PowerShell, YAML, MSBuild `.props`/`.targets`, batch) only:
+  no VB.NET, F#, Razor, `.csproj` or other XML config.
+- Scripts are matched line by line: values built at run time (variables, string concatenation, a signtool path in a
+  variable), lines over 32,767 characters, multi-line YAML block scalars and PowerShell parameters spread over lines without a backtick are missed.
+  The signing algorithm comes from the certificate, so a signing step is reported without one.
+- The console report shows the source line of a finding. In scripts, passwords are masked where PqcScan can tell that a
+  value is one (see PQC042); a secret passed in another way, such as an option of a tool it does not know, is shown as written.
 - No full data-flow analysis: a key created in one method and passed around may show without a size.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
 - TLS versions left to the OS are not known, and only JSON files are read for Kestrel's

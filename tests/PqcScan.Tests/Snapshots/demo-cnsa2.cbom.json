@@ -127,6 +127,74 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/code-signing",
+      "name": "Code signing",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "other",
+            "sign"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "build/pipeline.yml",
+            "line": 6,
+            "offset": 13,
+            "symbol": "dotnet nuget sign",
+            "additionalContext": "PQC033 high sign; the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 18,
+            "offset": 20,
+            "symbol": "X509Certificate2",
+            "additionalContext": "PQC033 high other; certificate load: not signing by itself"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 20,
+            "offset": 5,
+            "symbol": "Set-AuthenticodeSignature",
+            "additionalContext": "PQC033 high sign; the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too; file digest: SHA-256"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 24,
+            "offset": 7,
+            "symbol": "signtool sign",
+            "additionalContext": "PQC033 high sign; the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too; file digest: SHA-256; timestamp digest: SHA-256"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC033"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:usage",
+          "value": "code signing"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87, as your CA and the signing tools support it."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/dsa-1024",
       "name": "DSA-1024",
       "cryptoProperties": {
@@ -705,6 +773,13 @@
             "offset": 59,
             "symbol": "RSACertificateExtensions.GetRSAPrivateKey",
             "additionalContext": "PQC001 high other"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 31,
+            "offset": 5,
+            "symbol": "Protect-CmsMessage",
+            "additionalContext": "PQC033 critical encrypt; CMS EnvelopedData: RSA key transport, exposed to harvest-now-decrypt-later"
           }
         ]
       },
@@ -716,6 +791,10 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC020"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC033"
         },
         {
           "name": "pqcscan:quantumStatus",
@@ -865,7 +944,8 @@
           "implementationPlatform": "generic",
           "cryptoFunctions": [
             "keygen",
-            "sign"
+            "sign",
+            "verify"
           ],
           "parameterSetIdentifier": "3072",
           "classicalSecurityLevel": 128,
@@ -888,6 +968,20 @@
             "offset": 9,
             "symbol": "RSA.SignData",
             "additionalContext": "PQC001 high sign"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 12,
+            "offset": 5,
+            "symbol": "New-SelfSignedCertificate",
+            "additionalContext": "PQC033 high keygen; certificate purpose: Code signing"
+          },
+          {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it."
           }
         ]
       },
@@ -895,6 +989,14 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC033"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
         },
         {
           "name": "pqcscan:quantumStatus",
@@ -938,6 +1040,27 @@
             "line": 17,
             "offset": 29,
             "symbol": "HashAlgorithmName.SHA256",
+            "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 20,
+            "offset": 1,
+            "symbol": "Set-AuthenticodeSignature -HashAlgorithm",
+            "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 24,
+            "offset": 59,
+            "symbol": "signtool sign /fd",
+            "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
+          },
+          {
+            "location": "build/sign.psm1",
+            "line": 24,
+            "offset": 104,
+            "symbol": "signtool sign /td",
             "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
           }
         ]
@@ -1198,6 +1321,13 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it."
+          },
+          {
             "location": "certs/demo-rsa2048.crt",
             "line": 1,
             "offset": 1,
@@ -1212,6 +1342,66 @@
           "value": "vulnerable"
         }
       ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/certs-demo-codesign-rsa3072-crt-1",
+      "name": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+          "issuerName": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+          "notValidBefore": "2026-12-19T21:00:04Z",
+          "notValidAfter": "2029-12-19T21:00:04Z",
+          "signatureAlgorithmRef": "crypto/signature/sha256withrsaencryption",
+          "subjectPublicKeyRef": "crypto/public-key/certs-demo-codesign-rsa3072-crt-1",
+          "certificateFormat": "X.509",
+          "certificateExtension": "crt"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it."
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:certificateUsage",
+          "value": "Code signing"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/public-key/certs-demo-codesign-rsa3072-crt-1",
+      "name": "RSA-3072 public key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "crypto/rsa-3072",
+          "size": 3072
+        }
+      }
     },
     {
       "type": "cryptographic-asset",
@@ -1251,6 +1441,10 @@
           "value": "vulnerable"
         },
         {
+          "name": "pqcscan:certificateUsage",
+          "value": "any purpose (no EKU)"
+        },
+        {
           "name": "pqcscan:recommendation",
           "value": "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956)."
         }
@@ -1268,6 +1462,38 @@
           "size": 2048
         }
       }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/password/build-sign-psm1-24",
+      "name": "PFX password",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "password"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "build/sign.psm1",
+            "line": 24,
+            "offset": 37,
+            "symbol": "signtool /p",
+            "additionalContext": "PQC042 critical in plain text"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC042"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "A certificate password written in plain text: anyone who can read the script can use the signing key. Move it to a secret store or pipeline secret, and rotate the certificate if the script was ever shared."
+        }
+      ]
     }
   ]
 }

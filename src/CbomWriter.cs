@@ -8,7 +8,7 @@ namespace PqcScan;
 /// component per algorithm and parameter set, with every place it occurs as evidence.
 /// Certificate files add a certificate component, its subject public key (related-crypto-material
 /// pointing at the algorithm) and its signature algorithm; private keys add a related-crypto-material
-/// component without a value; TLS versions enabled in code add protocol components.
+/// component without a value, as do passwords written in plain text; TLS versions enabled in code add protocol components.
 /// </summary>
 public static class CbomWriter
 {
@@ -89,6 +89,10 @@ public static class CbomWriter
         foreach (var f in result.Findings.Where(f => f.Kind == AssetKind.PrivateKey))
         {
             components.Add(PrivateKey(f, result.Profile));
+        }
+        foreach (var line in result.Findings.Where(f => f.Kind == AssetKind.Secret).GroupBy(FileRef))
+        {
+            components.Add(Password(line.ToList(), result.Profile));
         }
 
         var metadata = new JsonObject
@@ -224,7 +228,8 @@ public static class CbomWriter
             ["properties"] = new JsonArray(
                 Property("pqcscan:rule", f.RuleId),
                 Property("pqcscan:quantumStatus", f.Family.Status.ToString().ToLowerInvariant()),
-                Property("pqcscan:recommendation", Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
+                Property("pqcscan:certificateUsage", info.Purpose),
+                Property("pqcscan:recommendation", Catalog.CertificateAdvice(f, profile) ?? Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
         };
     }
 
@@ -277,6 +282,23 @@ public static class CbomWriter
                 Property("pqcscan:recommendation", Profiles.Recommendation(f.Family, profile))),
         };
     }
+
+    /// <summary>The passwords written in plain text on one line (PQC042): where they are, never their values.</summary>
+    private static JsonObject Password(IReadOnlyList<Finding> findings, Profile profile) => new()
+    {
+        ["type"] = "cryptographic-asset",
+        ["bom-ref"] = $"crypto/password/{FileRef(findings[0])}",
+        ["name"] = findings[0].AssetName,
+        ["cryptoProperties"] = new JsonObject
+        {
+            ["assetType"] = "related-crypto-material",
+            ["relatedCryptoMaterialProperties"] = new JsonObject { ["type"] = "password" },
+        },
+        ["evidence"] = Evidence(findings),
+        ["properties"] = new JsonArray(
+            Property("pqcscan:rule", findings[0].RuleId),
+            Property("pqcscan:recommendation", Profiles.Recommendation(findings[0].Family, profile))),
+    };
 
     // ---------------- helpers ----------------
 

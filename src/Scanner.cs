@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -5,7 +6,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace PqcScan;
 
 /// <summary>
-/// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner.
+/// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner,
+/// signing and build scripts to ScriptScanner.
 /// All C# files go into one compilation referencing the running .NET runtime, so calls into
 /// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
 /// BouncyCastle, NSec) are not referenced and are matched by name instead.
@@ -35,18 +37,20 @@ public sealed class Scanner(ScanOptions options)
         var jsonFiles = files.Where(IsScannableJson).ToList();
 
         var certificateFiles = files.Where(CertificateScanner.IsCertificateOrKeyFile).ToList();
+        var scriptFiles = files.Where(ScriptScanner.IsScriptFile).ToList();
 
         var findings = new List<Finding>();
         findings.AddRange(ScanCSharp(root, csFiles));
         findings.AddRange(ScanJson(root, jsonFiles));
         findings.AddRange(CertificateScanner.Scan(certificateFiles, file => Relative(root, file)));
+        findings.AddRange(ScriptScanner.Scan(scriptFiles, file => Relative(root, file)));
 
         var ordered = Profiles.Apply(findings, options.Profile)
             .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId))
             .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
             .ToList();
 
-        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count);
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count, scriptFiles.Count);
     }
 
     // ---------------- files ----------------
@@ -63,15 +67,21 @@ public sealed class Scanner(ScanOptions options)
             throw new DirectoryNotFoundException($"Path not found: {root}");
 
         var excluded = DefaultExcludedDirs.Concat(options.Exclude).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var enumeration = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
 
-        foreach (string file in Directory.EnumerateFiles(root, "*", enumeration))
+        // Hidden files are scanned: on Linux and macOS every dot-folder counts as hidden, e.g. .github/workflows.
+        // Excluded folders are not entered at all, as .git can hold very many files.
+        var enumeration = new EnumerationOptions
         {
-            string relative = Path.GetRelativePath(root, file);
-            var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (segments[..^1].Any(excluded.Contains)) continue;
-            yield return file;
-        }
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System,
+        };
+        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), enumeration)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !excluded.Contains(entry.FileName.ToString()),
+        };
+        foreach (string file in files) yield return file;
     }
 
     private static bool IsScannableJson(string file)

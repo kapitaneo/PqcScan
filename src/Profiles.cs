@@ -12,7 +12,12 @@ public static class Profiles
         foreach (var finding in findings)
         {
             if (finding.Family.OnlyIn is Profile only && only != profile) continue;
-            yield return profile == Profile.Cnsa2 ? ApplyCnsa2(finding) : finding;
+            var applied = profile == Profile.Cnsa2 ? ApplyCnsa2(finding) : finding;
+
+            // Certificate advice that depends on the purpose and the profile, e.g. code signing.
+            if (Catalog.CertificateAdvice(applied, profile) is { } advice)
+                applied = applied with { Notes = [.. applied.Notes, advice] };
+            yield return applied;
         }
     }
 
@@ -71,7 +76,7 @@ public static class Profiles
     /// </summary>
     public static string? Cnsa2Category(Finding finding)
     {
-        if (finding.Kind == AssetKind.PrivateKey) return null;
+        if (finding.Kind is AssetKind.PrivateKey or AssetKind.Secret) return null;
         if (finding.Kind == AssetKind.Certificate) return "Certificates";
         if (finding.Kind == AssetKind.Protocol) return "Key establishment"; // TLS versions decide the key exchange
         var (family, _) = Catalog.Underlying(finding.Family, finding.Parameter);

@@ -221,13 +221,34 @@
               }
             },
             {
+              "id": "PQC033",
+              "name": "CodeSigningInScripts",
+              "shortDescription": {
+                "text": "Code signing in scripts"
+              },
+              "fullDescription": {
+                "text": "Signing and build scripts (PowerShell, YAML pipelines, MSBuild, batch files) that sign code, load or create certificates, or encrypt with Protect-CmsMessage. Matched by name in script text."
+              },
+              "help": {
+                "text": "Signing and build scripts sign with, load or create certificates whose keys are RSA or ECDSA today. Inventory those certificates (PQC040) and plan ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) signing as your CA and the signing tools support it. The timestamp authority signs with RSA/ECDSA too."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "medium"
+              }
+            },
+            {
               "id": "PQC040",
               "name": "CertificateWithAQuantumVulnerableKey",
               "shortDescription": {
                 "text": "Certificate with a quantum-vulnerable key"
               },
               "fullDescription": {
-                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA."
+                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints."
               },
               "help": {
                 "text": "Reissue with ML-DSA (FIPS 204) or Composite ML-DSA certificates as CAs and peers support them; replace anything valid past 2030 first (NIST IR 8547)."
@@ -239,6 +260,27 @@
                   "post-quantum"
                 ],
                 "precision": "high"
+              }
+            },
+            {
+              "id": "PQC042",
+              "name": "PFXPasswordInPlainText",
+              "shortDescription": {
+                "text": "PFX password in plain text"
+              },
+              "fullDescription": {
+                "text": "A certificate password written as a literal in a signing script (signtool /p, ConvertTo-SecureString -AsPlainText, nuget sign --certificate-password). A secret-handling finding, not a quantum one. The value is never printed."
+              },
+              "help": {
+                "text": "A certificate password written in plain text: anyone who can read the script can use the signing key. Move it to a secret store or pipeline secret, and rotate the certificate if the script was ever shared."
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum"
+                ],
+                "precision": "medium"
               }
             }
           ]
@@ -983,11 +1025,195 @@
           ]
         },
         {
-          "ruleId": "PQC040",
+          "ruleId": "PQC033",
           "ruleIndex": 10,
           "level": "warning",
           "message": {
-            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030)"
+            "text": "Code signing \u00B7 sign (dotnet nuget sign): the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/pipeline.yml"
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 13,
+                  "endLine": 6,
+                  "endColumn": 30
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC033",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "RSA-3072 \u00B7 keygen (New-SelfSignedCertificate): certificate purpose: Code signing"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 12,
+                  "startColumn": 5,
+                  "endLine": 12,
+                  "endColumn": 30
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC033",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "Code signing \u00B7 other (X509Certificate2): certificate load: not signing by itself"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 18,
+                  "startColumn": 20,
+                  "endLine": 18,
+                  "endColumn": 90
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC033",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "Code signing \u00B7 sign (Set-AuthenticodeSignature): the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too; file digest: SHA-256"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 20,
+                  "startColumn": 5,
+                  "endLine": 20,
+                  "endColumn": 30
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC033",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "Code signing \u00B7 sign (signtool sign): the algorithm comes from the signing certificate and is not known here; the timestamp authority signs with RSA/ECDSA too; file digest: SHA-256; timestamp digest: SHA-256"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 24,
+                  "startColumn": 7,
+                  "endLine": 24,
+                  "endColumn": 20
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC042",
+          "ruleIndex": 12,
+          "level": "error",
+          "message": {
+            "text": "PFX password written in plain text (signtool /p); the value is not shown"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 24,
+                  "startColumn": 37,
+                  "endLine": 24,
+                  "endColumn": 38
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC033",
+          "ruleIndex": 10,
+          "level": "error",
+          "message": {
+            "text": "RSA \u00B7 encrypt (Protect-CmsMessage): CMS EnvelopedData: RSA key transport, exposed to harvest-now-decrypt-later"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/build/sign.psm1"
+                },
+                "region": {
+                  "startLine": 31,
+                  "startColumn": 5,
+                  "endLine": 31,
+                  "endColumn": 23
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC040",
+          "ruleIndex": 11,
+          "level": "warning",
+          "message": {
+            "text": "RSA-3072 certificate CN=PqcScan Demo Code Signing, O=PqcScan Demo, purpose: Code signing, valid until 2029-12-19: Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/certs/demo-codesign-rsa3072.crt"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1,
+                  "endLine": 1,
+                  "endColumn": 28
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC040",
+          "ruleIndex": 11,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, purpose: any purpose (no EKU), valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030)"
           },
           "locations": [
             {

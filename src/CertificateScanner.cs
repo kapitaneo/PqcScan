@@ -171,8 +171,13 @@ internal static class CertificateScanner
             if (family.Status == QuantumStatus.Vulnerable && info.NotAfter > Catalog.NistDeprecation)
                 notes.Add(Catalog.OutlivesDeprecationNote);
 
+            var purpose = Purpose(cert);
+            info = info with { Purpose = purpose.Label, CodeSigning = purpose.CodeSigning };
+            if (purpose.LifetimeSigning) notes.Add(Catalog.LifetimeSigningNote);
+            if (family == Catalog.Rsa && purpose.KeyEncipherment) notes.Add(Catalog.KeyEnciphermentNote);
+
             string issuer = info.Issuer == info.Subject ? "self-signed" : $"issuer {info.Issuer}";
-            string snippet = Scanner.Trim($"{info.Subject} · {issuer} · expires {info.NotAfter:yyyy-MM-dd}");
+            string snippet = Scanner.Trim($"{info.Purpose} · {info.Subject} · {issuer} · expires {info.NotAfter:yyyy-MM-dd}");
 
             return new Finding(family, parameter, "verify", Catalog.SeverityFor(family, "verify"),
                 path, line, 1, "X.509 certificate", snippet)
@@ -184,6 +189,32 @@ internal static class CertificateScanner
                 Notes = notes,
             };
         }
+    }
+
+    /// <summary>
+    /// What the certificate is for: every EKU in certificate order (unknown ones as their OID), with "CA" first when
+    /// Basic Constraints says CA:TRUE or Key Usage has keyCertSign. Without an EKU and not a CA the key is not restricted
+    /// (RFC 5280 4.2.1.12).
+    /// </summary>
+    private static (string Label, bool CodeSigning, bool LifetimeSigning, bool KeyEncipherment) Purpose(X509Certificate2 cert)
+    {
+        var basic = cert.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault();
+        var usage = cert.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+        var eku = cert.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
+
+        var ekuOids = eku is null ? [] : eku.EnhancedKeyUsages.Cast<Oid>().Select(o => o.Value ?? "").Where(v => v.Length > 0).ToList();
+        bool ca = basic?.CertificateAuthority == true
+                  || (usage is not null && usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign));
+
+        var labels = new List<string>();
+        if (ca) labels.Add(Catalog.CaPurpose);
+        labels.AddRange(ekuOids.Select(oid => Catalog.EkuNames.GetValueOrDefault(oid, oid)));
+        if (labels.Count == 0) labels.Add(Catalog.NoEkuPurpose);
+
+        return (string.Join(", ", labels),
+            ekuOids.Contains(Catalog.CodeSigningEku),
+            ekuOids.Contains(Catalog.LifetimeSigningEku),
+            usage is not null && usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyEncipherment));
     }
 
     private static Finding PrivateKey(string path, int line, string format, string symbol, string snippet, KeyAlgorithm? algorithm = null) =>

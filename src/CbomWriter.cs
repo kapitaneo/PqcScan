@@ -224,7 +224,8 @@ public static class CbomWriter
             ["properties"] = new JsonArray(
                 Property("pqcscan:rule", f.RuleId),
                 Property("pqcscan:quantumStatus", f.Family.Status.ToString().ToLowerInvariant()),
-                Property("pqcscan:recommendation", Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
+                Property("pqcscan:certificateUsage", info.Purpose),
+                Property("pqcscan:recommendation", Catalog.CertificateAdvice(info, profile) ?? Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
         };
     }
 

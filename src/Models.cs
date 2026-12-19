@@ -69,7 +69,9 @@ public sealed record CertificateInfo(
     AlgorithmFamily? SignatureFamily,
     int? KeySize,                   // public key size in bits, where the algorithm has one
     string Format,                  // CycloneDX certificateFormat: "X.509"
-    string Extension);              // CycloneDX certificateExtension: "crt", "pem", "cer", "der"
+    string Extension,               // CycloneDX certificateExtension: "crt", "pem", "cer", "der"
+    string Purpose = "",            // from EKU, Key Usage and Basic Constraints, e.g. "Code signing", "CA"
+    bool CodeSigning = false);      // the EKU includes code signing (1.3.6.1.5.5.7.3.3)
 
 /// <summary>
 /// The algorithm of a private key found in the repository (PQC041), from its PEM label, its PKCS#8

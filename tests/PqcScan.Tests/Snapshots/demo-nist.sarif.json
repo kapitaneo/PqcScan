@@ -227,7 +227,7 @@
                 "text": "Certificate with a quantum-vulnerable key"
               },
               "fullDescription": {
-                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA."
+                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints."
               },
               "help": {
                 "text": "Reissue with ML-DSA (FIPS 204) or Composite ML-DSA certificates as CAs and peers support them; replace anything valid past 2030 first (NIST IR 8547)."
@@ -987,7 +987,30 @@
           "ruleIndex": 10,
           "level": "warning",
           "message": {
-            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030)"
+            "text": "RSA-3072 certificate CN=PqcScan Demo Code Signing, O=PqcScan Demo, purpose: Code signing, valid until 2029-12-19: Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/certs/demo-codesign-rsa3072.crt"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1,
+                  "endLine": 1,
+                  "endColumn": 28
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC040",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, purpose: any purpose (no EKU), valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030)"
           },
           "locations": [
             {

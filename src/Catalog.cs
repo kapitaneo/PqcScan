@@ -210,7 +210,7 @@ public static partial class Catalog
             ["PQC032"] = ("CMS/PKCS#7 signing",
                 "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable.", "high"),
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
-                "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA.", "high"),
+                "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints.", "high"),
             ["PQC041"] = ("Private key in the repository",
                 "Private key material committed to the repository: a PEM private key block, a DER PKCS#8 key in a .key file, an OpenSSH private key or a PKCS#12 file.", "high"),
             ["PQC050"] = ("AES key below 256 bits",
@@ -236,6 +236,50 @@ public static partial class Catalog
     /// <summary>PKCS#12 containers: reported as present, never opened (no password is tried).</summary>
     public static readonly IReadOnlySet<string> Pkcs12Extensions =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pfx", ".p12" };
+
+    // ---- Certificate purpose (PQC040): Extended Key Usage, Key Usage and Basic Constraints ----
+
+    public const string CodeSigningEku = "1.3.6.1.5.5.7.3.3";
+    public const string LifetimeSigningEku = "1.3.6.1.4.1.311.10.3.13";
+
+    /// <summary>Display names of Extended Key Usage OIDs; an OID not listed here is shown as the OID itself.</summary>
+    public static readonly IReadOnlyDictionary<string, string> EkuNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [CodeSigningEku] = "Code signing",
+        ["1.3.6.1.5.5.7.3.1"] = "TLS server",
+        ["1.3.6.1.5.5.7.3.2"] = "TLS client",
+        ["1.3.6.1.5.5.7.3.4"] = "Email",
+        ["1.3.6.1.5.5.7.3.8"] = "Time stamping",
+        ["1.3.6.1.5.5.7.3.9"] = "OCSP signing",
+        ["1.3.6.1.4.1.311.10.3.12"] = "Microsoft document signing",
+        [LifetimeSigningEku] = "Microsoft lifetime signing",
+        ["1.3.6.1.4.1.311.80.1"] = "Document encryption",
+        ["2.5.29.37.0"] = "Any purpose",
+    };
+
+    public const string CaPurpose = "CA";
+
+    /// <summary>RFC 5280 4.2.1.12: without an EKU extension the key is not restricted to any purpose.</summary>
+    public const string NoEkuPurpose = "any purpose (no EKU)";
+
+    public const string LifetimeSigningNote =
+        "lifetime signing EKU: signatures become invalid when the certificate expires, even if timestamped";
+
+    public const string KeyEnciphermentNote =
+        "keyEncipherment: the RSA key can encrypt keys (key transport), so recorded traffic or files are exposed to harvest-now-decrypt-later";
+
+    /// <summary>Advice for code-signing certificates, by profile. Makes no claim that any CA, Windows or Authenticode support exists.</summary>
+    public const string CodeSigningAdvice =
+        "Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) " +
+        "at renewal, once your CA and Windows/Authenticode support it.";
+
+    public const string CodeSigningAdviceCnsa2 =
+        "Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: " +
+        "LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it.";
+
+    /// <summary>Advice for one certificate: code signing has its own, other purposes keep the PQC040 rule's advice.</summary>
+    public static string? CertificateAdvice(CertificateInfo info, Profile profile) =>
+        !info.CodeSigning ? null : profile == Profile.Cnsa2 ? CodeSigningAdviceCnsa2 : CodeSigningAdvice;
 
     /// <summary>PEM labels of X.509 certificates.</summary>
     public static readonly IReadOnlySet<string> CertificatePemLabels =

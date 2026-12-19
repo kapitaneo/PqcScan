@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PQC040: the certificate's purpose, from Extended Key Usage, Key Usage and Basic Constraints.
+  - Every EKU in certificate order (code signing, TLS server and client, email, time stamping,
+    OCSP signing, Microsoft document signing and lifetime signing, document encryption, any
+    purpose); unknown EKUs as their OID. `CA` for CA:TRUE or keyCertSign. Without an EKU and not a
+    CA: `any purpose (no EKU)`, as RFC 5280 does not restrict such a key.
+  - Console: first in the detail column. CBOM: property `pqcscan:certificateUsage` on the
+    certificate component. SARIF: in the result message.
+  - Code-signing certificates get their own advice, by profile, as a note and as the certificate
+    component's `pqcscan:recommendation`.
+  - Notes for the Microsoft lifetime signing EKU and for RSA keys with `keyEncipherment`.
+- `samples/Demo/certs/demo-codesign-rsa3072.crt`: a public code-signing certificate (no key).
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

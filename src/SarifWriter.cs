@@ -142,7 +142,7 @@ public static class SarifWriter
         string text = f.Kind switch
         {
             AssetKind.Certificate when f.Certificate is { } c =>
-                $"{f.AssetName} certificate {c.Subject}, valid until {c.NotAfter:yyyy-MM-dd}",
+                $"{f.AssetName} certificate {c.Subject}, purpose: {c.Purpose}, valid until {c.NotAfter:yyyy-MM-dd}",
             AssetKind.PrivateKey => $"{f.AssetName} in the repository",
             AssetKind.Protocol => $"{f.AssetName} enabled ({f.Symbol})",
             _ => $"{f.AssetName} · {f.Function} ({f.Symbol})",

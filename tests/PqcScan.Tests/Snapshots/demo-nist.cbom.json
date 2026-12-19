@@ -815,7 +815,8 @@
           "implementationPlatform": "generic",
           "cryptoFunctions": [
             "keygen",
-            "sign"
+            "sign",
+            "verify"
           ],
           "parameterSetIdentifier": "3072",
           "classicalSecurityLevel": 128,
@@ -838,6 +839,13 @@
             "offset": 9,
             "symbol": "RSA.SignData",
             "additionalContext": "PQC001 high sign"
+          },
+          {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
           }
         ]
       },
@@ -845,6 +853,10 @@
         {
           "name": "pqcscan:rule",
           "value": "PQC001"
+        },
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
         },
         {
           "name": "pqcscan:quantumStatus",
@@ -1097,6 +1109,13 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
+          },
+          {
             "location": "certs/demo-rsa2048.crt",
             "line": 1,
             "offset": 1,
@@ -1111,6 +1130,66 @@
           "value": "vulnerable"
         }
       ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/certs-demo-codesign-rsa3072-crt-1",
+      "name": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+          "issuerName": "CN=PqcScan Demo Code Signing, O=PqcScan Demo",
+          "notValidBefore": "2026-12-19T21:00:04Z",
+          "notValidAfter": "2029-12-19T21:00:04Z",
+          "signatureAlgorithmRef": "crypto/signature/sha256withrsaencryption",
+          "subjectPublicKeyRef": "crypto/public-key/certs-demo-codesign-rsa3072-crt-1",
+          "certificateFormat": "X.509",
+          "certificateExtension": "crt"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "certs/demo-codesign-rsa3072.crt",
+            "line": 1,
+            "offset": 1,
+            "symbol": "X.509 certificate",
+            "additionalContext": "PQC040 high certificate; Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "pqcscan:rule",
+          "value": "PQC040"
+        },
+        {
+          "name": "pqcscan:quantumStatus",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:certificateUsage",
+          "value": "Code signing"
+        },
+        {
+          "name": "pqcscan:recommendation",
+          "value": "Signed binaries are verified for years. Plan the move to ML-DSA (FIPS 204) or LMS/XMSS (NIST SP 800-208) at renewal, once your CA and Windows/Authenticode support it."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/public-key/certs-demo-codesign-rsa3072-crt-1",
+      "name": "RSA-3072 public key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "algorithmRef": "crypto/rsa-3072",
+          "size": 3072
+        }
+      }
     },
     {
       "type": "cryptographic-asset",
@@ -1148,6 +1227,10 @@
         {
           "name": "pqcscan:quantumStatus",
           "value": "vulnerable"
+        },
+        {
+          "name": "pqcscan:certificateUsage",
+          "value": "any purpose (no EKU)"
         },
         {
           "name": "pqcscan:recommendation",

@@ -227,7 +227,7 @@
                 "text": "Certificate with a quantum-vulnerable key"
               },
               "fullDescription": {
-                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA."
+                "text": "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints."
               },
               "help": {
                 "text": "Reissue with ML-DSA-87 certificates (CNSA 2.0). Until then roots on RSA-3072 or P-384 (NSA PP-26-4956)."
@@ -1255,7 +1255,30 @@
           "ruleIndex": 10,
           "level": "warning",
           "message": {
-            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
+            "text": "RSA-3072 certificate CN=PqcScan Demo Code Signing, O=PqcScan Demo, purpose: Code signing, valid until 2029-12-19: Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "samples/Demo/certs/demo-codesign-rsa3072.crt"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1,
+                  "endLine": 1,
+                  "endColumn": 28
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "PQC040",
+          "ruleIndex": 10,
+          "level": "warning",
+          "message": {
+            "text": "RSA-2048 certificate CN=demo.pqcscan.example, O=PqcScan Demo, purpose: any purpose (no EKU), valid until 2032-12-01: outlives the NIST IR 8547 deprecation date (2030); not CNSA-approved: below the CNSA 1.0 minimum of 3072 bits"
           },
           "locations": [
             {

@@ -141,6 +141,115 @@ public class CertificateTests
         Assert.Equal(["CNSA 2.0 requires ML-DSA-87"], cnsa2.Notes);
     }
 
+    // ---- PQC040: certificate purpose (EKU, Key Usage, Basic Constraints) ----
+
+    private static X509Certificate2 CertificateWith(params X509Extension[] extensions)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=purpose.example.test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        foreach (var extension in extensions) request.CertificateExtensions.Add(extension);
+        return request.CreateSelfSigned(NotBefore, Year2029);
+    }
+
+    private static X509EnhancedKeyUsageExtension Eku(params string[] oids)
+    {
+        var collection = new OidCollection();
+        foreach (string oid in oids) collection.Add(new Oid(oid));
+        return new X509EnhancedKeyUsageExtension(collection, critical: false);
+    }
+
+    private static Finding ScanCertificate(X509Certificate2 cert, Profile profile = Profile.Nist)
+    {
+        using var dir = new TempDir();
+        dir.Write("cert.crt", cert.ExportCertificatePem());
+        return Assert.Single(ScanDir(dir, profile));
+    }
+
+    [Fact]
+    public void Pqc040_code_signing_certificate_shows_its_purpose_and_code_signing_advice()
+    {
+        using var cert = CertificateWith(Eku("1.3.6.1.5.5.7.3.3"));
+
+        var nist = ScanCertificate(cert);
+        Assert.Equal("Code signing", nist.Certificate!.Purpose);
+        Assert.True(nist.Certificate.CodeSigning);
+        Assert.StartsWith("Code signing · CN=purpose.example.test", nist.Snippet);
+        Assert.Equal([Catalog.CodeSigningAdvice], nist.Notes);
+
+        var cnsa2 = ScanCertificate(cert, Profile.Cnsa2);
+        Assert.Contains(Catalog.CodeSigningAdviceCnsa2, cnsa2.Notes);
+        Assert.DoesNotContain(Catalog.CodeSigningAdvice, cnsa2.Notes);
+    }
+
+    [Fact]
+    public void Pqc040_several_ekus_are_listed_in_certificate_order()
+    {
+        using var cert = CertificateWith(Eku("1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.2", "1.2.3.4.5"));
+        var f = ScanCertificate(cert);
+        Assert.Equal("TLS server, TLS client, 1.2.3.4.5", f.Certificate!.Purpose);
+        Assert.False(f.Certificate.CodeSigning);
+        Assert.Empty(f.Notes);
+    }
+
+    [Fact]
+    public void Pqc040_ca_from_basic_constraints_or_key_cert_sign()
+    {
+        using var byConstraints = CertificateWith(new X509BasicConstraintsExtension(true, false, 0, true));
+        Assert.Equal("CA", ScanCertificate(byConstraints).Certificate!.Purpose);
+
+        using var byKeyUsage = CertificateWith(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        Assert.Equal("CA", ScanCertificate(byKeyUsage).Certificate!.Purpose);
+
+        using var caWithEku = CertificateWith(new X509BasicConstraintsExtension(true, false, 0, true), Eku("1.3.6.1.5.5.7.3.3"));
+        Assert.Equal("CA, Code signing", ScanCertificate(caWithEku).Certificate!.Purpose);
+    }
+
+    [Fact]
+    public void Pqc040_no_eku_means_any_purpose()
+    {
+        using var cert = CertificateWith(new X509BasicConstraintsExtension(false, false, 0, true));
+        Assert.Equal("any purpose (no EKU)", ScanCertificate(cert).Certificate!.Purpose);
+    }
+
+    [Fact]
+    public void Pqc040_lifetime_signing_and_rsa_key_encipherment_get_notes()
+    {
+        using var cert = CertificateWith(
+            Eku("1.3.6.1.5.5.7.3.3", "1.3.6.1.4.1.311.10.3.13"),
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+        var f = ScanCertificate(cert);
+        Assert.Equal("Code signing, Microsoft lifetime signing", f.Certificate!.Purpose);
+        Assert.Equal([Catalog.LifetimeSigningNote, Catalog.KeyEnciphermentNote, Catalog.CodeSigningAdvice], f.Notes);
+        Assert.Equal(Severity.High, f.Severity); // keyEncipherment does not change the severity
+    }
+
+    [Fact]
+    public void Pqc040_ecdsa_key_encipherment_is_not_noted()
+    {
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=ec.example.test", ec, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyEncipherment, true));
+        using var cert = request.CreateSelfSigned(NotBefore, Year2029);
+        Assert.DoesNotContain(Catalog.KeyEnciphermentNote, ScanCertificate(cert).Notes);
+    }
+
+    [Fact]
+    public void Pqc040_purpose_is_in_cbom_and_sarif()
+    {
+        using var dir = new TempDir();
+        using var cert = CertificateWith(Eku("1.3.6.1.5.5.7.3.3"));
+        dir.Write("sign.crt", cert.ExportCertificatePem());
+        var result = Scan(dir.Path);
+
+        var component = JsonNode.Parse(Cbom(result))!["components"]!.AsArray()
+            .Single(c => (string?)c!["cryptoProperties"]!["assetType"] == "certificate")!;
+        var properties = component["properties"]!.AsArray().ToDictionary(p => (string)p!["name"]!, p => (string)p!["value"]!);
+        Assert.Equal("Code signing", properties["pqcscan:certificateUsage"]);
+        Assert.Equal(Catalog.CodeSigningAdvice, properties["pqcscan:recommendation"]);
+
+        Assert.Contains("purpose: Code signing,", JsonText(SarifWriter.Create(result, null)));
+    }
+
     // ---- PQC041: private keys ----
 
     [Fact]

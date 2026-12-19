@@ -130,9 +130,9 @@ Not CNSA 2.0 compliant (not quantum-vulnerable)
   build/sign.psm1
     20:1    MEDIUM    PQC051  SHA-256 · digest               Set-AuthenticodeSignature -FilePath $Path -Certificate $certificate -TimestampServer 'http://time...
                       ↳ CNSA 2.0 requires SHA-384 or SHA-512
-    24:46   MEDIUM    PQC051  SHA-256 · digest               & signtool sign /f $PfxPath /p "***" /fd sha256 /tr http://timestamp.example.test /td sha256 $Path
+    24:59   MEDIUM    PQC051  SHA-256 · digest               & signtool sign /f $PfxPath /p "***" /fd sha256 /tr http://timestamp.example.test /td sha256 $Path
                       ↳ CNSA 2.0 requires SHA-384 or SHA-512
-    24:91   MEDIUM    PQC051  SHA-256 · digest               & signtool sign /f $PfxPath /p "***" /fd sha256 /tr http://timestamp.example.test /td sha256 $Path
+    24:104  MEDIUM    PQC051  SHA-256 · digest               & signtool sign /f $PfxPath /p "***" /fd sha256 /tr http://timestamp.example.test /td sha256 $Path
                       ↳ CNSA 2.0 requires SHA-384 or SHA-512
 
 Quantum-safe and hybrid (inventory)

@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `dotnet nuget sign`, `nuget sign`, `sign code` (.NET Foundation Sign CLI). The algorithm comes from the
     certificate, so it stays unknown.
   - Certificate loads (High, `other`): `X509Certificate2` (`::new`, `New-Object`), `Get-PfxCertificate`,
-    `Cert:\` paths to `My` stores and `-CodeSigningCert`. Trust stores are skipped.
+    `Import-PfxCertificate`, `Cert:\` paths to `My` stores and `-CodeSigningCert`. Trust stores are skipped.
   - `New-SelfSignedCertificate`: the key from `-KeyAlgorithm` and `-KeyLength` (RSA-2048 when neither is
     given), the purpose from `-Type`.
   - `Protect-CmsMessage` / `Unprotect-CmsMessage`: Critical, RSA key transport.
@@ -34,16 +34,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `/fd` / `/td` digests, with SHA-1 noted as weak. In `--profile cnsa2`, SHA-1 and SHA-256 digests are
     PQC051, as in C#.
   - Comments are skipped. PowerShell backtick and batch caret continuations are joined, keeping the first
-    line's number. Splatted hashtables are followed.
+    line's number. Splatted hashtables are followed, with what the variable holds at that line; when that is not
+    known, `New-SelfSignedCertificate` is reported without a key algorithm.
 - PQC042: PFX passwords written in plain text (Critical): `signtool /p`, `ConvertTo-SecureString -AsPlainText`,
-  `nuget sign --certificate-password`. Variables are not flagged. A secret-handling finding, not a quantum one.
-  The value is replaced with `***` before any finding is made, so it appears in no report.
-- CBOM: a related-crypto-material component of type `password`, without a value, for each PQC042 finding.
+  `nuget sign --certificate-password`, `sign code certificate-store --password`, the second argument of
+  `X509Certificate2`. Variables are not flagged. A secret-handling finding, not a quantum one.
+  The value is shown as `***`, as are the values of other options and variables named like a secret on the same line.
+- CBOM: a related-crypto-material component of type `password`, without a value, for each line with a PQC042 finding.
 - `samples/Demo/build/`: a signing module and a pipeline.
 
 ### Changed
 
 - The console header counts script files.
+
+### Fixed
+
+- Files in hidden folders are scanned. On Linux and macOS every dot-folder counts as hidden, so `.github/workflows`
+  and `.ssh` were skipped there but not on Windows.
+- Excluded folders such as `.git` and `node_modules` are no longer read before being left out.
 
 ## [0.3.0] - 2026-12-09
 

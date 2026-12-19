@@ -306,9 +306,14 @@ public static partial class Catalog
         "Signed binaries are verified for years. CNSA 2.0 puts software and firmware signing first: " +
         "LMS/XMSS (NIST SP 800-208) or ML-DSA-87. Move at renewal once your CA and Windows/Authenticode support it.";
 
-    /// <summary>Advice for one certificate: code signing has its own, other purposes keep the PQC040 rule's advice.</summary>
-    public static string? CertificateAdvice(CertificateInfo info, Profile profile) =>
-        !info.CodeSigning ? null : profile == Profile.Cnsa2 ? CodeSigningAdviceCnsa2 : CodeSigningAdvice;
+    /// <summary>
+    /// Advice for one certificate finding: code signing with a quantum-vulnerable key has its own. Other purposes keep the
+    /// PQC040 rule's advice, and an ML-DSA certificate needs no advice to move to ML-DSA.
+    /// </summary>
+    public static string? CertificateAdvice(Finding finding, Profile profile) =>
+        finding is { Certificate.CodeSigning: true, Family.Status: QuantumStatus.Vulnerable }
+            ? profile == Profile.Cnsa2 ? CodeSigningAdviceCnsa2 : CodeSigningAdvice
+            : null;
 
     /// <summary>PEM labels of X.509 certificates.</summary>
     public static readonly IReadOnlySet<string> CertificatePemLabels =
@@ -604,30 +609,41 @@ public static partial class Catalog
 
     private const RegexOptions ScriptRegex = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
+    /// <summary>
+    /// The end of a program name: ".exe", and the closing quote of a quoted path: " or ', escaped (\" or `") or as an
+    /// XML entity (&amp;quot;), e.g. &amp; 'C:\Kits\signtool.exe' sign.
+    /// </summary>
+    private const string ProgramEnd = @"(?:\.exe)?(?:[\\`]?[""']|&quot;|&apos;)?";
+
     /// <summary>Commands that sign code or packages. The algorithm comes from the certificate, so it stays unknown.</summary>
     public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> SigningCommands =
     [
         ("Set-AuthenticodeSignature", new Regex(@"\bSet-AuthenticodeSignature\b", ScriptRegex)),
-        ("signtool sign", new Regex(@"\bsigntool(?:\.exe)?""?\s+sign\b", ScriptRegex)),
-        ("AzureSignTool sign", new Regex(@"\bAzureSignTool(?:\.exe)?\s+sign\b", ScriptRegex)),
-        ("dotnet nuget sign", new Regex(@"\bdotnet\s+nuget\s+sign\b", ScriptRegex)),
-        ("nuget sign", new Regex(@"(?<!\bdotnet\s+)\bnuget(?:\.exe)?\s+sign\b", ScriptRegex)),
-        // .NET Foundation Sign CLI: only with a subcommand, so a step named "Sign code" is not a match.
-        ("sign code", new Regex(@"(?:^|[\s;&|""'])sign\s+code\s+(?:azure-key-vault|certificate-store|trusted-signing|artifact-signing)\b", ScriptRegex)),
+        ("signtool sign", new Regex($@"\bsigntool{ProgramEnd}\s+sign\b", ScriptRegex)),
+        ("AzureSignTool sign", new Regex($@"\bAzureSignTool{ProgramEnd}\s+sign\b", ScriptRegex)),
+        ("dotnet nuget sign", new Regex($@"\bdotnet{ProgramEnd}\s+nuget\s+sign\b", ScriptRegex)),
+        ("nuget sign", new Regex($@"(?<!\bdotnet{ProgramEnd}\s+)\bnuget{ProgramEnd}\s+sign\b", ScriptRegex)),
+        // .NET Foundation Sign CLI, also as ./sign: only with a subcommand, so a step named "Sign code" is not a match.
+        ("sign code", new Regex($@"{SignCli}\s+(?:azure-key-vault|certificate-store|trusted-signing|artifact-signing)\b", ScriptRegex)),
     ];
 
+    private const string SignCli = $@"(?<=^|[\s;&|""'/\\])sign{ProgramEnd}\s+code";
+
     public const string SigningAlgorithmNote = "the algorithm comes from the signing certificate and is not known here";
+
+    private const string X509Certificate2Type = @"(?:System\.)?(?:Security\.)?(?:Cryptography\.)?(?:X509Certificates\.)?X509Certificate2";
 
     /// <summary>Loads of a certificate with its private key: not signing by themselves.</summary>
     public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> CertificateLoads =
     [
         ("X509Certificate2", new Regex(
-            @"\[(?:System\.)?(?:Security\.)?(?:Cryptography\.)?(?:X509Certificates\.)?X509Certificate2\]::new\s*\(" +
-            @"|\bNew-Object\s+(?:-TypeName\s+)?(?:System\.)?(?:Security\.)?(?:Cryptography\.)?(?:X509Certificates\.)?X509Certificate2\b", ScriptRegex)),
+            $@"\[{X509Certificate2Type}\]::new\s*\(|\bNew-Object\s+(?:-TypeName\s+)?{X509Certificate2Type}\b", ScriptRegex)),
         ("Get-PfxCertificate", new Regex(@"\bGet-PfxCertificate\b", ScriptRegex)),
+        ("Import-PfxCertificate", new Regex(@"\bImport-PfxCertificate\b", ScriptRegex)),
         // Key-holding stores (My) and -CodeSigningCert. Trust stores (Root, CA, AuthRoot, TrustedPublisher) hold public certificates only.
-        // -CertStoreLocation is where New-SelfSignedCertificate puts a new certificate, not a load.
-        ("Cert:\\ store", new Regex(@"(?<!CertStoreLocation\s*=?\s*['""]?)\bCert:[\\/]+(?:CurrentUser|LocalMachine)[\\/]+My\b|-CodeSigningCert\b", ScriptRegex)),
+        // -CertStoreLocation is where New-SelfSignedCertificate and Import-PfxCertificate put a certificate, not a load.
+        ("Cert:\\ store", new Regex(
+            @"\bCert:(?<!CertStoreLocation\s*[=:]?\s*['""]?Cert:)(?<!\bImport-PfxCertificate\b[^;|]*Cert:)[\\/]+(?:CurrentUser|LocalMachine)[\\/]+My\b|-CodeSigningCert\b", ScriptRegex)),
     ];
 
     /// <summary>CMS EnvelopedData with an RSA document-encryption certificate.</summary>
@@ -668,22 +684,61 @@ public static partial class Catalog
     public const string SelfSignedDefaultRsaBits = "2048";
 
     /// <summary>
-    /// PFX passwords written as literals. Group "value" is the secret; it is masked before any finding is made.
-    /// A value that is a variable ($env:X, $(X), ${{ secrets.X }}, %X%, $X) is not a literal and is skipped.
+    /// Where a PFX password stands in a script: each pattern ends right before the value, which ScriptScanner reads as one
+    /// argument. A literal is PQC042; a variable ($env:X, $(X), ${{ secrets.X }}, %X%, %1) is not. An option such as /p
+    /// means a password only after its Command, up to CommandEnd.
     /// </summary>
-    public static readonly IReadOnlyList<(string Symbol, Regex Pattern)> PasswordLiterals =
+    public static readonly IReadOnlyList<(string Symbol, Regex? Command, Regex Before)> PasswordOptions =
     [
-        ("signtool /p", new Regex(@"\bsigntool(?:\.exe)?""?\s+sign\b.*?\s/p\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)'|(?<value>[^\s""']+))", ScriptRegex)),
-        ("ConvertTo-SecureString -AsPlainText", new Regex(
-            @"\bConvertTo-SecureString\s+(?:-String\s+)?(?:""(?<value>[^""]*)""|'(?<value>[^']*)')(?=.*-AsPlainText\b)", ScriptRegex)),
-        ("ConvertTo-SecureString -AsPlainText", new Regex(
-            @"\bConvertTo-SecureString\b(?=.*-AsPlainText\b).*?-String\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)')", ScriptRegex)),
-        ("--certificate-password", new Regex(
-            @"(?:--certificate-password|-CertificatePassword)\s+(?:""(?<value>[^""]*)""|'(?<value>[^']*)'|(?<value>[^\s""']+))", ScriptRegex)),
+        ("signtool /p", new Regex($@"\bsigntool{ProgramEnd}\s+sign\b", ScriptRegex), new Regex(@"(?<=\s)[/-]p\s+", ScriptRegex)),
+        ("--certificate-password", null, new Regex(@"(?:--certificate-password|-CertificatePassword)(?:\s*[=:]\s*|\s+)", ScriptRegex)),
+        ("sign code --password", new Regex($@"{SignCli}\s+certificate-store\b", ScriptRegex),
+            new Regex(@"(?<=\s)(?:--password|-p)(?:\s*[=:]\s*|\s+)", ScriptRegex)),
+        // ConvertTo-SecureString 'x' -AsPlainText, with the switches and -String in any order.
+        ("ConvertTo-SecureString -AsPlainText", null, new Regex(
+            @"\bConvertTo-SecureString\b(?=.*\s-AsP)(?:\s+-(?:AsP|Fo)\w*(?::\$true)?(?=\s))*\s+(?:-St\w*(?:\s*:\s*|\s+))?(?!-)", ScriptRegex)),
+        // 'x' | ConvertTo-SecureString -AsPlainText
+        ("ConvertTo-SecureString -AsPlainText", null, new Regex(
+            @"(?=(?:""(?:[^""]|"""")*""|'(?:[^']|'')*')\s*\|\s*ConvertTo-SecureString\b.*\s-AsP)", ScriptRegex)),
+        // The second constructor argument: X509Certificate2(path, password).
+        ("X509Certificate2 password", null, new Regex(
+            $@"(?:\[{X509Certificate2Type}\]::new\s*\(|\bNew-Object\s+(?:-TypeName\s+)?{X509Certificate2Type}\b\s*(?:-Arg\w*\s+)?(?:@?\()?)" +
+            @"(?>(?:""[^""]*""|'[^']*'|\((?>[^()]|\((?>[^()]|\([^()]*\))*\))*\)|[^,()""'])*),\s*", ScriptRegex)),
     ];
 
-    /// <summary>Text that makes a password value a variable or expression, not a literal.</summary>
-    public static readonly Regex PasswordVariable = new(@"^\$|^%[^%]+%$|\$\(|\$\{\{|\$env:", ScriptRegex);
+    /// <summary>Where the next command on the line starts.</summary>
+    public static readonly Regex CommandEnd = new("&&|&amp;&amp;", ScriptRegex);
+
+    /// <summary>
+    /// Options with any other secret, e.g. AzureSignTool -kvs or --api-key: no finding of their own, but the value is not
+    /// shown in the source line of another finding. Like PasswordOptions, the pattern ends right before the value.
+    /// </summary>
+    public static readonly Regex SecretOption = new(
+        $@"(?<![\w-])(?:--?|/)(?:[\w-]*{SecretName}[\w-]*|kvs|kva|pw|pass(?:in|out)?)(?:\s*[=:]\s*|\s+)", ScriptRegex);
+
+    /// <summary>A value assigned to a variable, key or attribute named like a secret: $password = 'x', set PFX_PASSWORD=x.</summary>
+    public static readonly Regex SecretAssignment = new(
+        $@"(?<![\w.-])(?:[\w.]*{SecretName}\w*|pw|pass)[""']?\s*[=:]\s*", ScriptRegex);
+
+    private const string SecretName = "(?:password|passwd|passphrase|pwd|secret|token|api-?key)";
+
+    private const string CommonVariables = @"\$\{\{.*?\}\}|\{\{.*?\}\}|\$\((?:[^()]|\([^()]*\))*\)|\$env:\w+|%[^%\s]+%";
+    private const string ShellVariables = CommonVariables + @"|\$\{[^}]*\}|\$\w+(?:[.:]\w+(?:\(\))?)*";
+
+    /// <summary>References to variables inside a value, by script language: what is left without them is literal text.</summary>
+    public static readonly IReadOnlyDictionary<ScriptLanguage, Regex> ScriptVariables = new Dictionary<ScriptLanguage, Regex>
+    {
+        [ScriptLanguage.PowerShell] = new(ShellVariables, ScriptRegex),
+        [ScriptLanguage.Yaml] = new(ShellVariables, ScriptRegex),
+        [ScriptLanguage.MsBuild] = new(CommonVariables + @"|[%@]\([^)]*\)", ScriptRegex),
+        [ScriptLanguage.Batch] = new(CommonVariables + @"|%~[a-z]*\d|%\d|%\*|%%~?[a-z]+", ScriptRegex),
+    };
+
+    /// <summary>
+    /// Whole values that may be a variable or a literal, depending on settings or on the shell a pipeline step uses:
+    /// !X! (delayed expansion in batch), $X and ${X} in YAML.
+    /// </summary>
+    public static readonly Regex AmbiguousVariable = new(@"^(?:!\w+!|\$\w+|\$\{\w+\})$", ScriptRegex);
 
     public const string SecretMask = "***";
 

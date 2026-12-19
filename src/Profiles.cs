@@ -15,7 +15,7 @@ public static class Profiles
             var applied = profile == Profile.Cnsa2 ? ApplyCnsa2(finding) : finding;
 
             // Certificate advice that depends on the purpose and the profile, e.g. code signing.
-            if (applied is { Kind: AssetKind.Certificate, Certificate: { } info } && Catalog.CertificateAdvice(info, profile) is { } advice)
+            if (Catalog.CertificateAdvice(applied, profile) is { } advice)
                 applied = applied with { Notes = [.. applied.Notes, advice] };
             yield return applied;
         }

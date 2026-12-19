@@ -181,6 +181,24 @@ public class CertificateTests
         Assert.DoesNotContain(Catalog.CodeSigningAdvice, cnsa2.Notes);
     }
 
+    [Theory]
+    [InlineData(Profile.Nist)]
+    [InlineData(Profile.Cnsa2)]
+    public void Pqc040_ml_dsa_code_signing_certificate_gets_no_advice_to_move(Profile profile)
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "ML-DSA is not supported on this platform.");
+        using var key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa87);
+#pragma warning disable SYSLIB5006 // ML-DSA certificate requests are marked experimental in .NET 10
+        var request = new CertificateRequest("CN=pqc.example.test", key);
+        request.CertificateExtensions.Add(Eku("1.3.6.1.5.5.7.3.3"));
+        using var cert = request.CreateSelfSigned(NotBefore, Year2029);
+#pragma warning restore SYSLIB5006
+
+        var f = ScanCertificate(cert, profile);
+        Assert.Equal(("ML-DSA-87", "Code signing"), (f.AssetName, f.Certificate!.Purpose));
+        Assert.Empty(f.Notes);
+    }
+
     [Fact]
     public void Pqc040_several_ekus_are_listed_in_certificate_order()
     {

@@ -20,6 +20,11 @@ public class ScriptTests
     [InlineData("sign.ps1", "nuget.exe sign app.nupkg -CertificatePath cert.pfx", "nuget sign")]
     [InlineData("ci.yml", "  - run: sign code azure-key-vault app.dll --azure-key-vault-url $(Url)", "sign code")]
     [InlineData("Sign.targets", "<Exec Command=\"signtool sign /a $(TargetPath)\" />", "signtool sign")]
+    [InlineData("sign.ps1", "& 'C:\\Program Files (x86)\\Windows Kits\\10\\bin\\signtool.exe' sign /a app.exe", "signtool sign")]
+    [InlineData("Sign.targets", "<Exec Command=\"&quot;$(Kits)signtool.exe&quot; sign /a app.exe\" />", "signtool sign")]
+    [InlineData("sign.ps1", "& \"$tools\\nuget.exe\" sign app.nupkg", "nuget sign")]
+    [InlineData("ci.yml", "  - run: ./sign code azure-key-vault \"**/*.nupkg\"", "sign code")]
+    [InlineData("ci.yml", "  - run: .\\sign.exe code certificate-store app.dll", "sign code")]
     public void Pqc033_signing_command_is_high_with_unknown_algorithm(string fileName, string line, string symbol)
     {
         var f = Assert.Single(ScanScript(line + "\n", fileName));
@@ -105,6 +110,8 @@ public class ScriptTests
     [InlineData("$c = Get-PfxCertificate -FilePath cert.pfx", "Get-PfxCertificate")]
     [InlineData("$c = Get-ChildItem Cert:\\CurrentUser\\My | Select-Object -First 1", "Cert:\\ store")]
     [InlineData("$c = Get-ChildItem Cert:\\LocalMachine\\My -CodeSigningCert", "Cert:\\ store")]
+    [InlineData("Import-PfxCertificate -FilePath cert.pfx -CertStoreLocation Cert:\\CurrentUser\\My -Password $pw", "Import-PfxCertificate")]
+    [InlineData("Import-PfxCertificate cert.pfx Cert:\\CurrentUser\\My", "Import-PfxCertificate")]
     public void Pqc033_certificate_load_is_high_function_other(string line, string symbol)
     {
         var f = Assert.Single(ScanScript(line + "\n"));
@@ -171,6 +178,66 @@ public class ScriptTests
         Assert.Equal((Catalog.CodeSigning, (string?)null), (f.Family, f.Parameter));
     }
 
+    [Fact]
+    public void Pqc033_a_reused_splat_variable_holds_what_was_assigned_last_before_the_command()
+    {
+        var findings = ScanScript("""
+            function New-A {
+                $params = @{ Subject = 'CN=A'; KeyAlgorithm = 'RSA'; KeyLength = 4096 }
+                New-SelfSignedCertificate @params
+            }
+            function New-B {
+                $params = @{ Subject = 'CN=B'; KeyAlgorithm = 'ECDSA_nistP256' }
+                New-SelfSignedCertificate @params
+            }
+            $params = @{ Uri = 'https://example.test' }
+            Invoke-RestMethod @params
+
+            """);
+        Assert.Equal([("RSA-4096", 3), ("ECDSA P-256", 7)], findings.Select(f => (f.AssetName, f.Line)));
+    }
+
+    [Fact]
+    public void Pqc033_keys_added_to_a_splat_variable_are_followed()
+    {
+        var f = Assert.Single(ScanScript("""
+            $params = [ordered]@{ Subject = 'CN=A' }
+            $params.KeyLength = 4096
+            $params['KeyAlgorithm'] = 'RSA'
+            $params += @{ Type = 'CodeSigningCert' }
+            New-SelfSignedCertificate @params
+
+            """));
+        Assert.Equal("RSA-4096", f.AssetName);
+        Assert.Contains("certificate purpose: Code signing", f.Notes);
+    }
+
+    [Theory]
+    [InlineData("function New-Cert { param($KeyLength) New-SelfSignedCertificate @PSBoundParameters }")]
+    [InlineData("$params = @{ KeyLength = 4096 }; $params = Get-Params; New-SelfSignedCertificate @params")]
+    [InlineData("New-SelfSignedCertificate @params\n$params = @{ KeyLength = 4096 }")]
+    public void Pqc033_an_unknown_splat_does_not_claim_the_default_key(string text)
+    {
+        var f = Assert.Single(ScanScript(text + "\n"));
+        Assert.Equal((Catalog.CodeSigning, (string?)null, "keygen"), (f.Family, f.Parameter, f.Function));
+        Assert.Contains(f.Notes, n => n.Contains("the key algorithm is not known here"));
+    }
+
+    // ---- files ----
+
+    [Fact]
+    public void Script_in_a_hidden_dot_folder_is_scanned()
+    {
+        using var dir = new TempDir();
+        dir.Write(".github/workflows/release.yml", "  - run: signtool sign /a app.exe\n");
+        dir.Write(".git/hooks/sign.ps1", "signtool sign /a app.exe\n");
+        // Linux and macOS count every dot-folder as hidden; Windows needs the attribute.
+        if (OperatingSystem.IsWindows())
+            File.SetAttributes(Path.Combine(dir.Path, ".github"), FileAttributes.Directory | FileAttributes.Hidden);
+
+        Assert.Equal(".github/workflows/release.yml", Assert.Single(Scan(dir.Path).Findings).File);
+    }
+
     // ---- PQC042: PFX passwords in plain text ----
 
     [Theory]
@@ -190,7 +257,118 @@ public class ScriptTests
         Assert.Contains(Catalog.SecretMask, secret.Snippet);
     }
 
+    /// <summary>Every way to quote a password: found, and no part of it in the line that reports show.</summary>
     [Theory]
+    [InlineData("sign.cmd", "signtool sign -f cert.pfx -p Not@Real app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx /p \"Not$Real\" app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx /p Not^&Real app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx ^\n  /p NotReal app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p 'Not''Real' app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p \"Not\"\"Real\" app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p Not\"And Real\" app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p ('Not' + 'Real') app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p '$Real' app.exe")]
+    [InlineData("sign.ps1", "cmd /c \"signtool sign /f cert.pfx /p `\"NotReal`\" app.exe\"")]
+    [InlineData("ci.yml", "  - script: \"signtool sign /f cert.pfx /p \\\"NotReal\\\" app.exe\"")]
+    [InlineData("ci.yml", "  - script: 'signtool sign /f cert.pfx /p ''NotReal'' app.exe'")]
+    [InlineData("ci.yml", "  - run: dotnet nuget sign a.nupkg --certificate-password=NotReal")]
+    [InlineData("ci.yml", "  - run: ./sign code certificate-store a.dll -cf cert.pfx -p NotReal")]
+    [InlineData("ci.yml", "  - run: sign code certificate-store a.dll --password NotReal")]
+    [InlineData("Sign.targets", "<Exec Command=\"signtool sign /f cert.pfx /p &quot;NotReal&quot; app.exe\" />")]
+    [InlineData("Sign.targets", "<Exec Command=\"signtool sign /f cert.pfx /p NotReal\" Condition=\"'$(Sign)' == 'true'\" />")]
+    [InlineData("sign.ps1", "$c = [X509Certificate2]::new(\"cert.pfx\", \"NotReal\")")]
+    [InlineData("sign.ps1", "$c = [X509Certificate2]::new((Join-Path $dir 'cert.pfx'), [string]'NotReal', 'Exportable')")]
+    [InlineData("sign.ps1", "$c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(\"cert.pfx\", \"NotReal\")")]
+    [InlineData("sign.ps1", "$c = New-Object X509Certificate2 -ArgumentList @(\"cert.pfx\", \"NotReal\")")]
+    [InlineData("sign.ps1", "$pw = \"NotReal\" | ConvertTo-SecureString -AsPlainText -Force")]
+    [InlineData("sign.ps1", "$pw = ConvertTo-SecureString -AsPlainText \"NotReal\" -Force")]
+    [InlineData("sign.ps1", "$pw = ConvertTo-SecureString NotReal -AsPlainText -Force")]
+    public void Pqc042_password_is_found_and_masked_however_it_is_quoted(string fileName, string line)
+    {
+        var findings = ScanScript(line + "\n", fileName);
+        Assert.Single(findings, f => f.RuleId == "PQC042");
+        Assert.All(findings, f => Assert.DoesNotContain("Real", f.Snippet));
+    }
+
+    /// <summary>Secrets that are not a PFX password, or may be a variable: no PQC042, and not shown either.</summary>
+    [Theory]
+    [InlineData("ci.yml", "  - run: AzureSignTool sign -kvu $(Url) -kvs NotReal app.exe")]
+    [InlineData("ci.yml", "  - run: AzureSignTool sign --azure-key-vault-accesstoken=NotReal app.exe")]
+    [InlineData("ci.yml", "  - run: dotnet nuget sign a.nupkg && dotnet nuget push a.nupkg --api-key NotReal")]
+    [InlineData("ci.yml", "  - run: dotnet nuget sign a.nupkg --certificate-password $NotReal")]
+    [InlineData("sign.cmd", "set PFX_PASSWORD=NotReal&& signtool sign /f cert.pfx /p %PFX_PASSWORD% app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx /p !NotReal! app.exe")]
+    [InlineData("sign.ps1", "$password = 'NotReal'; & signtool sign /f cert.pfx /p $password app.exe")]
+    [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p \"Not$$Real\" app.exe")]
+    [InlineData("sign.ps1", "Import-PfxCertificate cert.pfx -Password ([Net.NetworkCredential]::new('', 'NotReal').SecurePassword)")]
+    public void Pqc042_other_secrets_are_masked_without_a_finding(string fileName, string line)
+    {
+        var f = Assert.Single(ScanScript(line + "\n", fileName));
+        Assert.Equal("PQC033", f.RuleId);
+        Assert.DoesNotContain("Real", f.Snippet);
+        Assert.Contains(Catalog.SecretMask, f.Snippet);
+    }
+
+    [Fact]
+    public void Pqc042_does_not_move_the_columns_after_it_or_tell_the_length()
+    {
+        const string line = "signtool sign /f cert.pfx /p \"NotARealPassword\" /fd sha256 app.exe";
+        var findings = ScanScript(line + "\n", "sign.cmd", Profile.Cnsa2);
+
+        var digest = Assert.Single(findings, f => f.RuleId == "PQC051");
+        Assert.Equal("sha256", line[(digest.Column - 1)..(digest.EndColumn - 1)]);
+
+        var secret = Assert.Single(findings, f => f.RuleId == "PQC042");
+        Assert.Equal((line.IndexOf("NotARealPassword", StringComparison.Ordinal) + 1, 1), (secret.Column, secret.EndColumn - secret.Column));
+    }
+
+    [Fact]
+    public void Pqc042_options_count_only_after_their_command_and_up_to_the_next_one()
+    {
+        const string line = "copy /p a.txt && signtool sign /f c.pfx /p NotReal1 a.exe && find /p x && signtool sign /f d.pfx /p NotReal2 b.exe";
+        var symbols = ScriptSecrets.Passwords(line, ScriptLanguage.Batch).Select(p => line[p.Start..p.End]);
+        Assert.Equal(["NotReal1", "NotReal2"], symbols);
+    }
+
+    [Fact]
+    public void Very_long_lines_are_not_read_as_commands()
+    {
+        string options = string.Concat(Enumerable.Repeat("/p x ", 60_000));
+        var f = Assert.Single(ScanScript($"signtool sign {options}\nsigntool sign /a app.exe\n", "sign.cmd"));
+        Assert.Equal(2, f.Line);
+    }
+
+    [Fact]
+    public void Pqc042_two_passwords_on_a_line_are_one_cbom_component()
+    {
+        using var dir = new TempDir();
+        dir.Write("sign.cmd", "signtool sign /f c.pfx /p NotReal1 a.exe && nuget sign a.nupkg -CertificatePassword NotReal2\n");
+        var result = Scan(dir.Path);
+        Assert.Equal(2, result.Findings.Count(f => f.RuleId == "PQC042"));
+
+        var components = JsonNode.Parse(Cbom(result))!["components"]!.AsArray();
+        var refs = components.Select(c => (string)c!["bom-ref"]!).ToList();
+        Assert.Equal(refs.Distinct(), refs);
+        var password = components.Single(c => ((string)c!["bom-ref"]!).StartsWith("crypto/password/", StringComparison.Ordinal));
+        Assert.Equal(2, password!["evidence"]!["occurrences"]!.AsArray().Count);
+    }
+
+    [Theory]
+    [InlineData("sign.cmd", "signtool sign /f %1 /p %2 app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx /p \"%~2\" app.exe")]
+    [InlineData("sign.cmd", "for %%a in (*.exe) do signtool sign /f cert.pfx /p %%a app.exe")]
+    [InlineData("sign.cmd", "signtool sign /f cert.pfx /p !PFX_PASSWORD! app.exe")]
+    [InlineData("sign.ps1", "nuget sign a.nupkg -CertificatePassword (Get-Content pw.txt)")]
+    [InlineData("sign.ps1", "nuget sign a.nupkg -CertificatePassword ${env:PFX_PASSWORD}")]
+    [InlineData("sign.ps1", "$c = New-Object X509Certificate2 $path, $credential.GetNetworkCredential().Password")]
+    [InlineData("sign.ps1", "$c = [X509Certificate2]::new($bytes, [string]$null, 'Exportable')")]
+    [InlineData("sign.ps1", "$c = [X509Certificate2]::new('cert.pfx', '')")]
+    [InlineData("sign.ps1", "$pw = $env:PFX_PASSWORD | ConvertTo-SecureString -AsPlainText -Force")]
+    [InlineData("sign.ps1", "$pw = ConvertTo-SecureString -AsPlainText -Force -String (Get-Content $file)")]
+    [InlineData("sign.ps1", "signtool sign /a app.exe && msbuild -p Version=1")]
+    [InlineData("ci.yml", "  - run: signtool sign /f cert.pfx /p \"${{ secrets.PFX_PASSWORD }}\" app.exe")]
+    [InlineData("ci.yml", "  - run: dotnet nuget sign a.nupkg --certificate-password \"$PFX_PASSWORD\"")]
+    [InlineData("Sign.targets", "<Exec Command=\"signtool sign /f cert.pfx /p %(Certificate.Password) app.exe\" />")]
     [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p $env:PFX_PASSWORD app.exe")]
     [InlineData("sign.ps1", "& signtool sign /f cert.pfx /p \"$password\" app.exe")]
     [InlineData("sign.cmd", "signtool sign /f cert.pfx /p %PFX_PASSWORD% app.exe")]

@@ -90,9 +90,9 @@ public static class CbomWriter
         {
             components.Add(PrivateKey(f, result.Profile));
         }
-        foreach (var f in result.Findings.Where(f => f.Kind == AssetKind.Secret))
+        foreach (var line in result.Findings.Where(f => f.Kind == AssetKind.Secret).GroupBy(FileRef))
         {
-            components.Add(Password(f, result.Profile));
+            components.Add(Password(line.ToList(), result.Profile));
         }
 
         var metadata = new JsonObject
@@ -229,7 +229,7 @@ public static class CbomWriter
                 Property("pqcscan:rule", f.RuleId),
                 Property("pqcscan:quantumStatus", f.Family.Status.ToString().ToLowerInvariant()),
                 Property("pqcscan:certificateUsage", info.Purpose),
-                Property("pqcscan:recommendation", Catalog.CertificateAdvice(info, profile) ?? Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
+                Property("pqcscan:recommendation", Catalog.CertificateAdvice(f, profile) ?? Profiles.Describe(f.RuleId, [f.Family], profile).Advice)),
         };
     }
 
@@ -283,21 +283,21 @@ public static class CbomWriter
         };
     }
 
-    /// <summary>A password written in plain text (PQC042): where it is, never its value.</summary>
-    private static JsonObject Password(Finding f, Profile profile) => new()
+    /// <summary>The passwords written in plain text on one line (PQC042): where they are, never their values.</summary>
+    private static JsonObject Password(IReadOnlyList<Finding> findings, Profile profile) => new()
     {
         ["type"] = "cryptographic-asset",
-        ["bom-ref"] = $"crypto/password/{FileRef(f)}",
-        ["name"] = f.AssetName,
+        ["bom-ref"] = $"crypto/password/{FileRef(findings[0])}",
+        ["name"] = findings[0].AssetName,
         ["cryptoProperties"] = new JsonObject
         {
             ["assetType"] = "related-crypto-material",
             ["relatedCryptoMaterialProperties"] = new JsonObject { ["type"] = "password" },
         },
-        ["evidence"] = Evidence([f]),
+        ["evidence"] = Evidence(findings),
         ["properties"] = new JsonArray(
-            Property("pqcscan:rule", f.RuleId),
-            Property("pqcscan:recommendation", Profiles.Recommendation(f.Family, profile))),
+            Property("pqcscan:rule", findings[0].RuleId),
+            Property("pqcscan:recommendation", Profiles.Recommendation(findings[0].Family, profile))),
     };
 
     // ---------------- helpers ----------------

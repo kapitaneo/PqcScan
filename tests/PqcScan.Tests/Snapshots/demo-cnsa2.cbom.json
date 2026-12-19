@@ -1052,14 +1052,14 @@
           {
             "location": "build/sign.psm1",
             "line": 24,
-            "offset": 46,
+            "offset": 59,
             "symbol": "signtool sign /fd",
             "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
           },
           {
             "location": "build/sign.psm1",
             "line": 24,
-            "offset": 91,
+            "offset": 104,
             "symbol": "signtool sign /td",
             "additionalContext": "PQC051 medium digest; CNSA 2.0 requires SHA-384 or SHA-512"
           }

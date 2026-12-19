@@ -8,18 +8,40 @@ namespace PqcScan;
 /// MSBuild .props/.targets and batch files, matched line by line, case-insensitively, with the patterns in Catalog.
 /// Comments are skipped. PowerShell backtick (and batch caret) continuations are joined into one logical line that
 /// keeps the first line's number. PowerShell splatting is followed: "$params = @{ ... }" then "Cmd @params".
-/// A password literal is replaced with *** before any finding is made, so it never reaches a report.
+/// Passwords are blanked before any other pattern runs, and the line shown in reports has them as *** (ScriptSecrets).
 /// </summary>
 internal static class ScriptScanner
 {
     private const long MaxFileBytes = 4 * 1024 * 1024;
 
-    private static readonly Regex SplatDefinition = new(@"\$(?<name>\w+)\s*=\s*@\{", RegexOptions.CultureInvariant);
+    // The longest command line Windows accepts: a longer line is data, e.g. Base64, not a command.
+    private const int MaxLineLength = 32767;
+
+    // $name = @{ ... }, $name += @{ ... }, $name.Key = value, $name['Key'] = value, $name = anything else
+    private static readonly Regex VariableAssignment = new(
+        @"\$(?<name>\w+)(?:\.(?<key>\w+)|\[\s*['""](?<key>\w+)['""]\s*\])?\s*(?<add>\+)?=(?!=)\s*(?:(?<table>(?:\[\w+\]\s*)?@\{)|(?<value>'[^']*'|""[^""]*""|[^;\s}]+))?",
+        RegexOptions.CultureInvariant);
     private static readonly Regex SplatUse = new(@"(?<![\w$])@(?<name>\w+)\b(?![\{\(])", RegexOptions.CultureInvariant);
     private static readonly Regex HashtableEntry = new(@"(?:^|[;{\s])(?<key>\w+)\s*=\s*(?<value>'[^']*'|""[^""]*""|[^;\s}]+)", RegexOptions.CultureInvariant);
 
-    /// <summary>A line of script after comments are removed and continuations joined.</summary>
-    private sealed record LogicalLine(int Number, string Text, int FirstLineLength);
+    /// <summary>
+    /// A line of script after comments are removed and continuations joined. Text has the passwords blanked at the same
+    /// length, so an index in it is a column of the file. FirstLineLength: how much of it is on line Number.
+    /// </summary>
+    private sealed record LogicalLine(int Number, string Source, int FirstLineLength, ScriptLanguage Language)
+    {
+        public IReadOnlyList<ScriptSecrets.Password> Passwords { get; } = ScriptSecrets.Passwords(Source, Language);
+
+        public string Text => _text ??= ScriptSecrets.Blank(Source, Passwords);
+        private string? _text;
+
+        /// <summary>The line as reports show it, without passwords and other secrets.</summary>
+        public string Snippet => _snippet ??= Scanner.Trim(ScriptSecrets.Redact(Source, Passwords, Language));
+        private string? _snippet;
+    }
+
+    /// <summary>An assignment to a variable or to one of its keys; Entries is null when it is not a hashtable.</summary>
+    private sealed record Assignment(string Name, int Line, int Index, bool Adds, Dictionary<string, string>? Entries);
 
     public static bool IsScriptFile(string file) => Catalog.ScriptExtensions.ContainsKey(Path.GetExtension(file));
 
@@ -47,32 +69,25 @@ internal static class ScriptScanner
 
     internal static List<Finding> ScanText(string path, ScriptLanguage language, IReadOnlyList<string> physicalLines)
     {
-        var logical = LogicalLines(StripComments(physicalLines, language), language);
+        var lines = LogicalLines(StripComments(physicalLines, language), language);
+        var assignments = language == ScriptLanguage.PowerShell ? Assignments(lines) : [];
 
-        // Secrets first: every later finding sees the masked text.
         var findings = new List<Finding>();
-        var masked = new List<LogicalLine>(logical.Count);
-        foreach (var line in logical)
+        for (int i = 0; i < lines.Count; i++)
         {
-            var (text, secrets) = MaskPasswords(line.Text);
-            var maskedLine = line with { Text = text };
-            masked.Add(maskedLine);
-            foreach (var (symbol, index) in secrets)
+            var line = lines[i];
+            foreach (var password in line.Passwords.Where(p => p.Literal))
             {
-                findings.Add(Make(path, maskedLine, Catalog.PfxPassword, null, "other", Severity.Critical, index, Catalog.SecretMask.Length, symbol)
+                // One character: the region must not tell how long the password is.
+                findings.Add(Make(path, line, Catalog.PfxPassword, null, "other", Severity.Critical, password.Start, 1, password.Symbol)
                     with { Kind = AssetKind.Secret });
             }
-        }
 
-        var splats = language == ScriptLanguage.PowerShell ? Splats(masked) : new Dictionary<string, Dictionary<string, string>>();
-
-        foreach (var line in masked)
-        {
-            var parameters = SplattedParameters(line.Text, splats);
-            findings.AddRange(SigningCommands(path, line, parameters));
+            var splats = SplattedTables(line.Text, i, assignments);
+            findings.AddRange(SigningCommands(path, line, Merge(splats)));
             findings.AddRange(CertificateLoads(path, line));
             findings.AddRange(CmsEncryption(path, line));
-            if (SelfSignedCertificate(path, line, parameters) is { } created) findings.Add(created);
+            if (SelfSignedCertificate(path, line, splats) is { } created) findings.Add(created);
         }
         return findings;
     }
@@ -173,42 +188,16 @@ internal static class ScriptScanner
             int number = i + 1;
             string first = lines[i];
             string text = first;
+            int firstLineLength = first.Length;
             while (continuation is char c && text.TrimEnd().EndsWith(c) && i + 1 < lines.Count)
             {
-                text = text.TrimEnd()[..^1].TrimEnd() + " " + lines[++i].TrimStart();
+                text = text.TrimEnd()[..^1].TrimEnd();
+                firstLineLength = Math.Min(firstLineLength, text.Length);
+                text += " " + lines[++i].TrimStart();
             }
-            result.Add(new LogicalLine(number, text, first.Length));
+            if (text.Length <= MaxLineLength) result.Add(new LogicalLine(number, text, firstLineLength, language));
         }
         return result;
-    }
-
-    // ---------------- PQC042: passwords ----------------
-
-    /// <summary>The line with every password literal replaced by ***, and where each one was.</summary>
-    private static (string Text, List<(string Symbol, int Index)> Secrets) MaskPasswords(string text)
-    {
-        var secrets = new List<(string, int)>();
-        foreach (var (symbol, pattern) in Catalog.PasswordLiterals)
-        {
-            while (true)
-            {
-                var value = pattern.Matches(text).Select(m => m.Groups["value"])
-                    .FirstOrDefault(g => g.Success && g.Value != Catalog.SecretMask && IsLiteral(text, g));
-                if (value is null) break;
-                text = text[..value.Index] + Catalog.SecretMask + text[(value.Index + value.Length)..];
-                secrets.Add((symbol, value.Index));
-            }
-        }
-        return (text, secrets);
-    }
-
-    /// <summary>A literal, not a variable: $env:X, $(X), ${{ secrets.X }}, %X%, $X, or a double-quoted string that expands $.</summary>
-    private static bool IsLiteral(string text, Group value)
-    {
-        if (value.Length == 0) return false;
-        bool doubleQuoted = value.Index > 0 && text[value.Index - 1] == '"';
-        if (doubleQuoted && value.Value.Contains('$')) return false;
-        return !Catalog.PasswordVariable.IsMatch(value.Value);
     }
 
     // ---------------- PQC033: signing, certificate loads, CMS encryption, New-SelfSignedCertificate ----------------
@@ -220,7 +209,6 @@ internal static class ScriptScanner
             var match = pattern.Match(line.Text);
             if (!match.Success) continue;
 
-            int start = match.Index + match.Value.Length - match.Value.TrimStart(' ', '\t', ';', '&', '|', '"', '\'').Length;
             var notes = new List<string> { Catalog.SigningAlgorithmNote };
 
             var timestamps = Catalog.TimestampOption.Matches(line.Text);
@@ -236,7 +224,7 @@ internal static class ScriptScanner
             }
             if (digests.Any(d => DigestName(d.Groups["digest"].Value) == "SHA-1")) notes.Add(Catalog.WeakDigestNote);
 
-            yield return Make(path, line, Catalog.CodeSigning, null, "sign", Severity.High, start, match.Length - (start - match.Index), symbol)
+            yield return Make(path, line, Catalog.CodeSigning, null, "sign", Severity.High, match.Index, match.Length, symbol)
                 with { Notes = notes };
 
             // cnsa2: digests outside CNSA 2.0 are PQC051, as in C#. The Sha family is dropped by the nist profile.
@@ -271,11 +259,13 @@ internal static class ScriptScanner
     }
 
     /// <summary>New-SelfSignedCertificate: the key from -KeyAlgorithm and -KeyLength (directly or splatted), the purpose from -Type.</summary>
-    private static Finding? SelfSignedCertificate(string path, LogicalLine line, IReadOnlyDictionary<string, string> splatted)
+    private static Finding? SelfSignedCertificate(string path, LogicalLine line, IReadOnlyList<SplattedTable> splats)
     {
         var match = Catalog.NewSelfSignedCertificate.Match(line.Text);
         if (!match.Success) return null;
 
+        var splatted = Merge(splats);
+        var unknown = splats.FirstOrDefault(s => s.Entries is null && s.Index > match.Index);
         string? algorithm = Parameter(line.Text, splatted, "KeyAlgorithm");
         string? length = Parameter(line.Text, splatted, "KeyLength");
         string? type = Parameter(line.Text, splatted, "Type");
@@ -285,6 +275,12 @@ internal static class ScriptScanner
         var notes = new List<string>();
         if (type is not null && Catalog.SelfSignedCertificateTypes.TryGetValue(type, out string? purpose))
             notes.Add($"certificate purpose: {purpose}");
+
+        if (algorithm is null && unknown is not null)
+        {
+            return Make(path, line, Catalog.CodeSigning, null, "keygen", Severity.High, match.Index, match.Length, "New-SelfSignedCertificate")
+                with { Notes = [.. notes, $"@{unknown.Name} is not a hashtable in this file before this line: the key algorithm is not known here"] };
+        }
 
         AlgorithmFamily family;
         string? parameter;
@@ -297,7 +293,7 @@ internal static class ScriptScanner
                     with { Notes = [.. notes, "-CloneCert: the key algorithm comes from the cloned certificate"] };
             }
             family = Catalog.Rsa;
-            parameter = length is not null && length.All(char.IsDigit) ? length : length is null ? Catalog.SelfSignedDefaultRsaBits : null;
+            parameter = length is null ? (unknown is null ? Catalog.SelfSignedDefaultRsaBits : null) : length.All(char.IsDigit) ? length : null;
             if (algorithm is null && length is null) notes.Add("no -KeyAlgorithm or -KeyLength: the cmdlet's default RSA-2048");
         }
         else if (Regex.Match(algorithm, @"^(?<kind>ECDSA|ECDH)_(?<curve>.+)$", RegexOptions.IgnoreCase) is { Success: true } ec)
@@ -325,50 +321,91 @@ internal static class ScriptScanner
 
     // ---------------- splatting ----------------
 
-    /// <summary>Every "$name = @{ ... }" hashtable in the file, by variable name; keys case-insensitive.</summary>
-    private static Dictionary<string, Dictionary<string, string>> Splats(List<LogicalLine> lines)
+    /// <summary>A hashtable splatted as @Name at an index of a line; Entries is null when its contents are not known.</summary>
+    private sealed record SplattedTable(string Name, int Index, IReadOnlyDictionary<string, string>? Entries);
+
+    /// <summary>Every assignment to a variable in the file, in order: a name can hold different hashtables in turn.</summary>
+    private static List<Assignment> Assignments(List<LogicalLine> lines)
     {
-        var tables = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var assignments = new List<Assignment>();
         for (int i = 0; i < lines.Count; i++)
         {
-            var definition = SplatDefinition.Match(lines[i].Text);
-            if (!definition.Success) continue;
-
-            var body = new StringBuilder();
-            int depth = 0;
-            for (int j = i, k = definition.Index + definition.Length - 1; j < lines.Count; j++, k = 0)
+            foreach (Match match in VariableAssignment.Matches(lines[i].Text))
             {
-                string text = lines[j].Text;
-                for (; k < text.Length; k++)
-                {
-                    if (text[k] == '{') depth++;
-                    else if (text[k] == '}' && --depth == 0) break;
-                    body.Append(text[k]);
-                }
-                body.Append('\n');
-                if (depth == 0) break;
+                Dictionary<string, string>? entries = null;
+                bool key = match.Groups["key"].Success;
+                if (key)
+                    entries = new(StringComparer.OrdinalIgnoreCase) { [match.Groups["key"].Value] = Unquote(match.Groups["value"].Value) };
+                else if (match.Groups["table"].Success)
+                    entries = HashtableEntries(lines, i, match.Index + match.Length - 1);
+                assignments.Add(new Assignment(match.Groups["name"].Value, i, match.Index, key || match.Groups["add"].Success, entries));
             }
+        }
+        return assignments;
+    }
 
-            var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Match entry in HashtableEntry.Matches(body.ToString()))
+    /// <summary>The entries of the hashtable whose "{" is at an index of a line, up to its "}".</summary>
+    private static Dictionary<string, string> HashtableEntries(List<LogicalLine> lines, int line, int brace)
+    {
+        var body = new StringBuilder();
+        int depth = 0;
+        for (int j = line, k = brace; j < lines.Count; j++, k = 0)
+        {
+            string text = lines[j].Text;
+            for (; k < text.Length; k++)
             {
-                entries[entry.Groups["key"].Value] = entry.Groups["value"].Value.Trim('\'', '"');
+                if (text[k] == '{') depth++;
+                else if (text[k] == '}' && --depth == 0) break;
+                body.Append(text[k]);
             }
-            tables[definition.Groups["name"].Value] = entries;
+            body.Append('\n');
+            if (depth == 0) break;
+        }
+
+        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match entry in HashtableEntry.Matches(body.ToString()))
+        {
+            entries[entry.Groups["key"].Value] = Unquote(entry.Groups["value"].Value);
+        }
+        return entries;
+    }
+
+    /// <summary>The hashtables a line splats, each with what its variable holds there: the last assignment before it counts.</summary>
+    private static List<SplattedTable> SplattedTables(string text, int line, List<Assignment> assignments)
+    {
+        var tables = new List<SplattedTable>();
+        foreach (Match use in SplatUse.Matches(text))
+        {
+            string name = use.Groups["name"].Value;
+            Dictionary<string, string>? current = null;
+            foreach (var assignment in assignments)
+            {
+                if (assignment.Line > line || (assignment.Line == line && assignment.Index > use.Index)) break;
+                if (!assignment.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!assignment.Adds)
+                    current = assignment.Entries is null ? null : new(assignment.Entries, StringComparer.OrdinalIgnoreCase);
+                else if (assignment.Entries is null)
+                    current = null;
+                else if (current is not null)
+                    foreach (var (key, value) in assignment.Entries) current[key] = value;
+            }
+            tables.Add(new SplattedTable(name, use.Index, current));
         }
         return tables;
     }
 
-    private static IReadOnlyDictionary<string, string> SplattedParameters(string text, Dictionary<string, Dictionary<string, string>> splats)
+    private static IReadOnlyDictionary<string, string> Merge(IEnumerable<SplattedTable> tables)
     {
         var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match use in SplatUse.Matches(text))
+        foreach (var table in tables)
         {
-            if (!splats.TryGetValue(use.Groups["name"].Value, out var table)) continue;
-            foreach (var (key, value) in table) merged.TryAdd(key, value);
+            if (table.Entries is null) continue;
+            foreach (var (key, value) in table.Entries) merged.TryAdd(key, value);
         }
         return merged;
     }
+
+    private static string Unquote(string value) => value.Trim('\'', '"');
 
     // ---------------- helpers ----------------
 
@@ -380,7 +417,7 @@ internal static class ScriptScanner
     {
         bool onFirstLine = index + length <= line.FirstLineLength;
         int column = onFirstLine ? index + 1 : 1;
-        return new Finding(family, parameter, function, severity, path, line.Number, column, symbol, Scanner.Trim(line.Text))
+        return new Finding(family, parameter, function, severity, path, line.Number, column, symbol, line.Snippet)
         {
             EndLine = line.Number,
             EndColumn = onFirstLine ? index + length + 1 : 0,

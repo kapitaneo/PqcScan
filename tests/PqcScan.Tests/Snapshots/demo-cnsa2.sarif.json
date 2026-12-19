@@ -1447,7 +1447,7 @@
                   "startLine": 24,
                   "startColumn": 37,
                   "endLine": 24,
-                  "endColumn": 40
+                  "endColumn": 38
                 }
               }
             }
@@ -1468,9 +1468,9 @@
                 },
                 "region": {
                   "startLine": 24,
-                  "startColumn": 46,
+                  "startColumn": 59,
                   "endLine": 24,
-                  "endColumn": 52
+                  "endColumn": 65
                 }
               }
             }
@@ -1491,9 +1491,9 @@
                 },
                 "region": {
                   "startLine": 24,
-                  "startColumn": 91,
+                  "startColumn": 104,
                   "endLine": 24,
-                  "endColumn": 97
+                  "endColumn": 110
                 }
               }
             }

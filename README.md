@@ -2,9 +2,9 @@
 
 Finds quantum-vulnerable cryptography in .NET repositories: RSA, ECDSA, ECDH, DSA and EdDSA in C#,
 JOSE algorithms, TLS versions, SSH key types, CMS signing, the ASP.NET Core Data Protection key ring,
-certificates and committed private keys. It writes a **CycloneDX 1.6 CBOM** (Cryptography Bill of
-Materials) and **SARIF** for GitHub code scanning, and checks against NIST IR 8547 or, with
-`--profile cnsa2`, NSA's CNSA 2.0.
+certificates, committed private keys, and code signing in PowerShell, YAML, MSBuild and batch scripts.
+It writes a **CycloneDX 1.6 CBOM** (Cryptography Bill of Materials) and **SARIF** for GitHub code
+scanning, and checks against NIST IR 8547 or, with `--profile cnsa2`, NSA's CNSA 2.0.
 
 NIST IR 8547 (final, October 2026) deprecates RSA, ECDSA and EdDSA after 2030 at every key size and
 disallows them after 2035. The first step of any migration is knowing where that crypto lives. PqcScan

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - PQC040: the certificate's purpose, from Extended Key Usage, Key Usage and Basic Constraints.
@@ -34,8 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `/fd` / `/td` digests, with SHA-1 noted as weak. In `--profile cnsa2`, SHA-1 and SHA-256 digests are
     PQC051, as in C#.
   - Comments are skipped. PowerShell backtick and batch caret continuations are joined, keeping the first
-    line's number. Splatted hashtables are followed, with what the variable holds at that line; when that is not
-    known, `New-SelfSignedCertificate` is reported without a key algorithm.
+    line's number. Splatted hashtables are followed, with bare or quoted keys and with what the variable holds at
+    that line; when that is not known, or a key cannot be read, `New-SelfSignedCertificate` is reported without a key
+    algorithm.
 - PQC042: PFX passwords written in plain text (Critical): `signtool /p`, `ConvertTo-SecureString -AsPlainText`,
   `nuget sign --certificate-password`, `sign code certificate-store --password`, the second argument of
   `X509Certificate2`. Variables are not flagged. A secret-handling finding, not a quantum one.
@@ -52,8 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files in hidden folders are scanned. On Linux and macOS every dot-folder counts as hidden, so `.github/workflows`
   and `.ssh` were skipped there but not on Windows.
 - Excluded folders such as `.git` and `node_modules` are no longer read before being left out.
-- PQC033: splatted hashtables with quoted keys (`'KeyAlgorithm' = 'RSA'`) are read, and their `'CertStoreLocation'` is
-  not a certificate load. When a key cannot be read, `New-SelfSignedCertificate` no longer claims the default RSA-2048.
 
 ## [0.3.0] - 2026-12-09
 
@@ -133,6 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Sources moved to `src/`. README, samples and license added.
 
-[Unreleased]: https://github.com/kapitaneo/PqcScan/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/kapitaneo/PqcScan/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kapitaneo/PqcScan/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kapitaneo/PqcScan/releases/tag/v0.3.0
 [0.2.0]: https://github.com/kapitaneo/PqcScan/pull/1

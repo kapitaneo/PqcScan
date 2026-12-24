@@ -17,12 +17,18 @@ internal static class ScriptScanner
     // The longest command line Windows accepts: a longer line is data, e.g. Base64, not a command.
     private const int MaxLineLength = 32767;
 
-    // $name = @{ ... }, $name += @{ ... }, $name.Key = value, $name['Key'] = value, $name = anything else
+    // $name = @{ ... }, $name += @{ ... }, $name.Key = value, $name.'Key' = value, $name['Key'] = value, $name = anything else.
+    // Unread: a key that is not written as text, $name[$key] = value or $name.$key = value.
     private static readonly Regex VariableAssignment = new(
-        @"\$(?<name>\w+)(?:\.(?<key>\w+)|\[\s*['""](?<key>\w+)['""]\s*\])?\s*(?<add>\+)?=(?!=)\s*(?:(?<table>(?:\[\w+\]\s*)?@\{)|(?<value>'[^']*'|""[^""]*""|[^;\s}]+))?",
+        @"\$(?<name>\w+)(?:\.['""]?(?<key>\w+)['""]?|\[\s*['""](?<key>\w+)['""]\s*\]|(?<unread>\.(?:\$\w+|\([^()]*\)|""[^""]*""|'[^']*')|\[(?:[^\[\]]|\[[^\[\]]*\])*\]))?"
+        + @"\s*(?<add>\+)?=(?!=)\s*(?:(?<table>(?:\[\w+\]\s*)?@\{)|(?<value>'[^']*'|""[^""]*""|[^;\s}]+))?",
         RegexOptions.CultureInvariant);
+    private static readonly Regex HashtableMethod = new(
+        @"\$(?<name>\w+)\.(?:Add|Remove|Clear|set_Item)\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SplatUse = new(@"(?<![\w$])@(?<name>\w+)\b(?![\{\(])", RegexOptions.CultureInvariant);
-    private static readonly Regex HashtableEntry = new(@"(?:^|[;{\s])(?<key>\w+)\s*=\s*(?<value>'[^']*'|""[^""]*""|[^;\s}]+)", RegexOptions.CultureInvariant);
+    private static readonly Regex HashtableKey = new(@"\G(?:(?<key>\w+)|'(?<key>[^']*)'|""(?<key>[^""$`]*)"")\s*=(?!=)\s*", RegexOptions.CultureInvariant);
+    private static readonly Regex HereString = new(@"\G@['""][^\S\n]*\n", RegexOptions.CultureInvariant);
+    private static readonly Regex HashtableValue = new(@"\G(?:'[^']*'|""[^""]*""|[^;\s}]+)", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A line of script after comments are removed and continuations joined. Text has the passwords blanked at the same
@@ -40,8 +46,11 @@ internal static class ScriptScanner
         private string? _snippet;
     }
 
-    /// <summary>An assignment to a variable or to one of its keys; Entries is null when it is not a hashtable.</summary>
-    private sealed record Assignment(string Name, int Line, int Index, bool Adds, Dictionary<string, string>? Entries);
+    /// <summary>
+    /// An assignment to a variable or to one of its keys; Entries is null when it is not a hashtable. Complete: every key
+    /// it sets is in Entries.
+    /// </summary>
+    private sealed record Assignment(string Name, int Line, int Index, bool Adds, Dictionary<string, string>? Entries, bool Complete);
 
     public static bool IsScriptFile(string file) => Catalog.ScriptExtensions.ContainsKey(Path.GetExtension(file));
 
@@ -265,7 +274,7 @@ internal static class ScriptScanner
         if (!match.Success) return null;
 
         var splatted = Merge(splats);
-        var unknown = splats.FirstOrDefault(s => s.Entries is null && s.Index > match.Index);
+        var unknown = splats.FirstOrDefault(s => !s.Complete && s.Index > match.Index);
         string? algorithm = Parameter(line.Text, splatted, "KeyAlgorithm");
         string? length = Parameter(line.Text, splatted, "KeyLength");
         string? type = Parameter(line.Text, splatted, "Type");
@@ -278,8 +287,9 @@ internal static class ScriptScanner
 
         if (algorithm is null && unknown is not null)
         {
+            string why = unknown.Entries is null ? "is not a hashtable in this file before this line" : "has keys that could not be read";
             return Make(path, line, Catalog.CodeSigning, null, "keygen", Severity.High, match.Index, match.Length, "New-SelfSignedCertificate")
-                with { Notes = [.. notes, $"@{unknown.Name} is not a hashtable in this file before this line: the key algorithm is not known here"] };
+                with { Notes = [.. notes, $"@{unknown.Name} {why}: the key algorithm is not known here"] };
         }
 
         AlgorithmFamily family;
@@ -321,53 +331,128 @@ internal static class ScriptScanner
 
     // ---------------- splatting ----------------
 
-    /// <summary>A hashtable splatted as @Name at an index of a line; Entries is null when its contents are not known.</summary>
-    private sealed record SplattedTable(string Name, int Index, IReadOnlyDictionary<string, string>? Entries);
+    /// <summary>
+    /// A hashtable splatted as @Name at an index of a line; Entries is null when its contents are not known. Complete:
+    /// it has no other keys than those in Entries.
+    /// </summary>
+    private sealed record SplattedTable(string Name, int Index, IReadOnlyDictionary<string, string>? Entries, bool Complete);
 
     /// <summary>Every assignment to a variable in the file, in order: a name can hold different hashtables in turn.</summary>
     private static List<Assignment> Assignments(List<LogicalLine> lines)
     {
         var assignments = new List<Assignment>();
-        for (int i = 0; i < lines.Count; i++)
+        string script = string.Join('\n', lines.Select(l => l.Text));
+        for (int i = 0, offset = 0; i < lines.Count; offset += lines[i].Text.Length + 1, i++)
         {
+            int first = assignments.Count;
             foreach (Match match in VariableAssignment.Matches(lines[i].Text))
             {
                 Dictionary<string, string>? entries = null;
                 bool key = match.Groups["key"].Success;
+                bool unread = match.Groups["unread"].Success;
+                bool complete = key;
                 if (key)
                     entries = new(StringComparer.OrdinalIgnoreCase) { [match.Groups["key"].Value] = Unquote(match.Groups["value"].Value) };
+                else if (unread)
+                    entries = [];
                 else if (match.Groups["table"].Success)
-                    entries = HashtableEntries(lines, i, match.Index + match.Length - 1);
-                assignments.Add(new Assignment(match.Groups["name"].Value, i, match.Index, key || match.Groups["add"].Success, entries));
+                    (entries, complete) = ReadHashtable(script, offset + match.Index + match.Length - 1);
+                bool adds = key || unread || match.Groups["add"].Success;
+                assignments.Add(new Assignment(match.Groups["name"].Value, i, match.Index, adds, entries, complete));
             }
+
+            // $name.Add('Key', value) and the like change the hashtable: its keys are not known for certain after that.
+            foreach (Match match in HashtableMethod.Matches(lines[i].Text))
+            {
+                assignments.Add(new Assignment(match.Groups["name"].Value, i, match.Index, Adds: true, [], Complete: false));
+            }
+            assignments.Sort(first, assignments.Count - first, Comparer<Assignment>.Create((a, b) => a.Index.CompareTo(b.Index)));
         }
         return assignments;
     }
 
-    /// <summary>The entries of the hashtable whose "{" is at an index of a line, up to its "}".</summary>
-    private static Dictionary<string, string> HashtableEntries(List<LogicalLine> lines, int line, int brace)
+    /// <summary>
+    /// The entries of the hashtable whose "{" is at an index, read key by key up to its "}". Keys are bare words, 'x' or
+    /// "x". Not complete: a key is written another way, e.g. $name or ('a' + 'b'), or the hashtable is part of a larger
+    /// expression, e.g. @{ ... } + $more, or never ends.
+    /// </summary>
+    private static (Dictionary<string, string> Entries, bool Complete) ReadHashtable(string script, int brace)
     {
-        var body = new StringBuilder();
-        int depth = 0;
-        for (int j = line, k = brace; j < lines.Count; j++, k = 0)
+        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool complete = true;
+        int i = brace + 1;
+        while (true)
         {
-            string text = lines[j].Text;
-            for (; k < text.Length; k++)
+            while (i < script.Length && (char.IsWhiteSpace(script[i]) || script[i] == ';')) i++;
+            if (i >= script.Length) return (entries, false);
+            if (script[i] == '}') break;
+
+            if (HashtableKey.Match(script, i) is { Success: true } key)
             {
-                if (text[k] == '{') depth++;
-                else if (text[k] == '}' && --depth == 0) break;
-                body.Append(text[k]);
+                i += key.Length;
+                entries[key.Groups["key"].Value] = Unquote(HashtableValue.Match(script, i).Value);
             }
-            body.Append('\n');
-            if (depth == 0) break;
+            else
+            {
+                complete = false;
+            }
+            i = StatementEnd(script, i);
         }
 
-        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match entry in HashtableEntry.Matches(body.ToString()))
+        do i++; while (i < script.Length && script[i] != '\n' && char.IsWhiteSpace(script[i]));
+        return (entries, complete && (i >= script.Length || script[i] is '\n' or ';' or '}' or ')'));
+    }
+
+    /// <summary>
+    /// Where the PowerShell statement at an index ends: at a ";", a "}" or the end of a line, outside strings and
+    /// brackets. A line that ends with a comma, "|" or "+" goes on.
+    /// </summary>
+    private static int StatementEnd(string script, int start)
+    {
+        var closing = new Stack<char>(); // of the brackets and "..." strings that are open
+        char last = '\0';
+        for (int i = start; i < script.Length; i++)
         {
-            entries[entry.Groups["key"].Value] = Unquote(entry.Groups["value"].Value);
+            char c = script[i];
+            char next = i + 1 < script.Length ? script[i + 1] : '\0';
+            char close = closing.Count > 0 ? closing.Peek() : '\0';
+            if (c == '`')
+            {
+                i++;
+            }
+            else if (close != '\0' && c == close)
+            {
+                if (c == '"' && next == '"') i++; // "" is a quote inside "..."
+                else closing.Pop();
+            }
+            else if (close == '"')
+            {
+                if (c != '$' || next != '(') continue;
+                closing.Push(')');
+                i++;
+            }
+            else if (c == '@' && next is '\'' or '"' && HereString.Match(script, i) is { Success: true } open)
+            {
+                int end = script.IndexOf($"\n{next}@", i + open.Length - 1, StringComparison.Ordinal);
+                if (end < 0) return script.Length;
+                i = end + 2;
+            }
+            else if (c == '\'')
+            {
+                i = script.IndexOf('\'', i + 1); // 'a''b' is read as two strings
+                if (i < 0) return script.Length;
+            }
+            else if (c is '"' or '(' or '[' or '{')
+            {
+                closing.Push(c switch { '(' => ')', '[' => ']', '{' => '}', _ => c });
+            }
+            else if (closing.Count == 0 && (c is ';' or '}' || c == '\n' && last is not (',' or '|' or '+')))
+            {
+                return i;
+            }
+            if (!char.IsWhiteSpace(c)) last = c;
         }
-        return entries;
+        return script.Length;
     }
 
     /// <summary>The hashtables a line splats, each with what its variable holds there: the last assignment before it counts.</summary>
@@ -378,6 +463,7 @@ internal static class ScriptScanner
         {
             string name = use.Groups["name"].Value;
             Dictionary<string, string>? current = null;
+            bool complete = false;
             foreach (var assignment in assignments)
             {
                 if (assignment.Line > line || (assignment.Line == line && assignment.Index > use.Index)) break;
@@ -388,8 +474,9 @@ internal static class ScriptScanner
                     current = null;
                 else if (current is not null)
                     foreach (var (key, value) in assignment.Entries) current[key] = value;
+                complete = current is not null && assignment.Complete && (complete || !assignment.Adds);
             }
-            tables.Add(new SplattedTable(name, use.Index, current));
+            tables.Add(new SplattedTable(name, use.Index, current, complete));
         }
         return tables;
     }

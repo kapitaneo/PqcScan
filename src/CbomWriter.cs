@@ -186,7 +186,8 @@ public static class CbomWriter
             foreach (var version in endpoint.Versions)
             {
                 // The key exchange verdict is about the newest version; an older one has its own rule, if any.
-                var findings = group.Where(f => f.Kind == AssetKind.TlsKeyExchange ? version == endpoint.Versions[^1] : f.Parameter == version.Name).ToList();
+                var findings = group.Where(f => f.Kind == AssetKind.TlsKeyExchange ? version == endpoint.Versions[^1]
+                    : version.Name is null || f.Parameter == version.Name).ToList();
 
                 string protocol = version.ProtocolType == "tls" ? "tls" : "ssl";
                 string reference = $"crypto/protocol/{endpoint.Name}/{protocol}{(version.Version is null ? "" : $"/{version.Version}")}";
@@ -213,6 +214,7 @@ public static class CbomWriter
         if (endpoint.Groups is { } list) properties.Add(Property("pqcscan:tls:groupList", list.Raw));
         properties.Add(Property("pqcscan:tls:groupSource", endpoint.GroupSource));
         foreach (string name in endpoint.Groups?.Unrecognised ?? []) properties.Add(Property("pqcscan:tls:unrecognisedGroup", name));
+        if (endpoint.VersionNote is { } note) properties.Add(Property("pqcscan:tls:note", note));
         foreach (string rule in findings.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
         {
             properties.Add(Property("pqcscan:rule", rule));

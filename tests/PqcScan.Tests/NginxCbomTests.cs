@@ -99,6 +99,36 @@ public class NginxCbomTests
     }
 
     [Fact]
+    public void Versions_the_list_has_no_group_for_are_not_listed_as_enabled() // KX-04, KX-16: the TLS 1.2 handshake fails
+    {
+        var component = Assert.Single(Protocols(Server("a.test", "ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3; ssl_ecdh_curve X25519MLKEM768;")));
+        Assert.Equal("1.3", Version(component));
+        Assert.StartsWith("TLS 1.1 and TLS 1.2 are on, but the list has no group for them", Assert.Single(Values(component, "pqcscan:tls:note")));
+    }
+
+    [Fact]
+    public void An_endpoint_without_a_usable_version_stays_in_the_inventory()
+    {
+        var component = Assert.Single(Protocols(Server("a.test", "ssl_protocols TLSv1.2; ssl_ecdh_curve X25519MLKEM768;")));
+        Assert.Null(Version(component));
+        Assert.Empty(Values(component, "pqc:tls:group"));
+        Assert.Equal(["X25519MLKEM768"], Values(component, "pqcscan:tls:groupList"));
+        Assert.Equal(["PQC030", "PQC034"], Values(component, "pqcscan:rule"));
+        Assert.Single(Values(component, "pqcscan:tls:note"));
+    }
+
+    [Theory]
+    [InlineData("ssl_ecdh_curve X25519MLKEM768:notAGroup;")] // it may be a group for TLS 1.2
+    [InlineData("ssl_ecdh_curve DEFAULT;")]
+    [InlineData("")]
+    public void Tls12_stays_when_the_list_is_not_fully_known(string groups)
+    {
+        var components = Protocols(Server("a.test", "ssl_protocols TLSv1.2 TLSv1.3; " + groups));
+        Assert.Equal(["1.2", "1.3"], components.Select(Version));
+        Assert.All(components, c => Assert.Empty(Values(c, "pqcscan:tls:note")));
+    }
+
+    [Fact]
     public void Versions_from_code_keep_their_own_component()
     {
         using var dir = new TempDir();

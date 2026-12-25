@@ -140,8 +140,13 @@ public class NginxTests
     [Fact]
     public void Tls12_without_a_classical_group_is_noted() // KX-04: the dataset's TLS 1.2 handshake fails
     {
-        Assert.Contains("TLS 1.2 is on, but the list has no group for it", Notes(KeyExchange("X25519MLKEM768")));
+        string notes = Notes(KeyExchange("X25519MLKEM768"));
+        Assert.Contains("TLS 1.2 is on, but the list has no group for it: it could only use a key exchange without ECDHE", notes);
+        Assert.Contains("with an ECDSA certificate it cannot complete", notes);
+        Assert.Contains("TLS 1.1 and TLS 1.2 are on, but the list has no group for them", Notes(KeyExchange("X25519MLKEM768", "TLSv1.1 TLSv1.2 TLSv1.3")));
+        Assert.Contains("TLS 1.2 is on, but", Notes(KeyExchange("X25519MLKEM768", "TLSv1.2")));
         Assert.DoesNotContain("TLS 1.2 is on", Notes(KeyExchange("X25519MLKEM768", "TLSv1.3")));
+        Assert.DoesNotContain("TLS 1.2 is on", Notes(KeyExchange("X25519MLKEM768:notAGroup"))); // may be a group for TLS 1.2
     }
 
     [Fact]

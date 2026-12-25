@@ -91,9 +91,8 @@ internal static class NginxConfigScanner
             if (list?.Unrecognised is { Count: > 0 } names) notes.Add($"group not recognised: {string.Join(", ", names)}");
             var optional = list?.Entries.Where(e => e is { Optional: true, Group.Status: not QuantumStatus.Vulnerable }).Select(e => e.Name).ToList();
             if (optional is { Count: > 0 }) notes.Add($"skipped if the OpenSSL build does not have it: {string.Join(", ", optional)}");
-            if (list is { IsComplete: true } && versions?.Contains(Catalog.TlsVersionWithoutPqc) == true && !list.Entries.Any(e => e.Group!.Tls12))
-                notes.Add("TLS 1.2 is on, but the list has no group for it: only a key exchange without ECDHE can work there");
         }
+        if (server.Endpoints.Select(e => e.VersionNote).FirstOrDefault(n => n is not null) is { } versionNote) notes.Add(versionNote);
         if (versions is null)
         {
             notes.Add(server.Protocols.Source == NginxValueSource.OpenSslBuild

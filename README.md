@@ -272,8 +272,10 @@ Alerts appear under **Security → Code scanning**.
 - nginx: `stream` and `mail` servers and `proxy_ssl_*` (nginx as a client) are not read, nor are files with other names than
   `*.conf` unless included. TLS versions limited through `ssl_conf_command` are noted, not evaluated. When several servers
   share a port, OpenSSL may use the default server's group list for all of them: each server's own list is reported, with a
-  note where they differ. With TLS 1.2 on and no classical group, the TLS 1.2 endpoint is listed, although it
-  can only work without ECDHE.
+  note where they differ. A TLS version up to 1.2 that is on, but has no classical group in the list, is left out of the
+  CBOM and noted (`pqcscan:tls:note`): it could only use a key exchange without ECDHE (RSA key transport or DHE, which need
+  an RSA certificate and such suites), and cannot complete with an ECDSA certificate. PqcScan reads neither the certificate
+  type nor the suites for this.
 - No full data-flow analysis: a key created in one method and passed around may show without a size.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
 - TLS versions left to the OS are not known, and only JSON files are read for Kestrel's

@@ -51,6 +51,8 @@ namespace PqcScan
               --cbom <file>             Also write a CycloneDX 1.6 CBOM (JSON) to <file>
               --sarif <file>            Also write SARIF 2.1.0 to <file> for GitHub code scanning (Critical, High, Medium)
               --fail-on <level>         Exit with code 1 if findings reach this level: none (default), medium, high, critical
+              --openssl <version>       OpenSSL version nginx runs on (3.0 to 3.6, 4.0, 4.1; also with a patch number, 3.5.7):
+                                        use its default TLS groups where the configuration sets none
               --exclude <dir>           Skip folders with this name (repeatable). bin, obj, .git, node_modules are always skipped
               --no-color                Plain output
               --version                 Print the version
@@ -70,6 +72,7 @@ namespace PqcScan
             Severity? failOn = null;
             Profile profile = Profile.Nist;
             bool color = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+            OpenSslRelease? openSsl = null;
             var exclude = new List<string>();
 
             for (int i = 0; i < args.Length; i++)
@@ -95,6 +98,11 @@ namespace PqcScan
                     case "--sarif":
                         sarifPath = Next();
                         if (sarifPath is null) return Fail("--sarif needs a file name");
+                        break;
+                    case "--openssl":
+                        openSsl = Next() is { } version ? OpenSslRelease.Parse(version) : null;
+                        if (openSsl is null) return Fail("--openssl must be one of " +
+                            $"{string.Join(", ", Catalog.OpenSslVersions.Select(v => v.Name))}, with or without a patch number (3.5.7)");
                         break;
                     case "--exclude":
                         string? dir = Next();
@@ -129,7 +137,7 @@ namespace PqcScan
             ScanResult result;
             try
             {
-                result = new Scanner(new ScanOptions(path, exclude, profile)).Scan();
+                result = new Scanner(new ScanOptions(path, exclude, profile, openSsl)).Scan();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

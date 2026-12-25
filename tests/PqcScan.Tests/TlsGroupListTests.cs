@@ -28,6 +28,8 @@ public class TlsGroupListTests
     [InlineData("ffdhe8192", 260)]
     [InlineData("brainpoolP256r1", 26)]
     [InlineData("brainpoolP256r1tls13", 31)]
+    [InlineData("curveSM2", 41)]
+    [InlineData("curveSM2MLKEM768", 4590)]
     public void Names_map_to_iana_codes(string name, int code) =>
         Assert.Equal(code, Assert.Single(TlsGroupList.Parse(name).Entries).Group?.Code);
 

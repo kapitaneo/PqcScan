@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Groups left to the OpenSSL build, or not known, are `UNKNOWN` in a report section of their own; Medium for
     `--fail-on` and SARIF.
   - The `cnsa2` profile does not judge the groups yet and says so.
+- `--openssl <version>` (3.0 to 3.6, 4.0, 4.1): the default TLS groups of that OpenSSL version, for nginx servers that use
+  `DEFAULT`, `auto` or no group directive. Notes the releases in which `DEFAULT` loses its tuples (CVE-2026-2673). In the
+  CBOM, `pqcscan:tls:groupSource` is then `openssl-default:<version>`.
 - PQC030 also reads `ssl_protocols` in nginx configuration, with the severities used for code.
 - CBOM: a protocol component per nginx TLS endpoint and version, with `pqc:tls:group` properties. Versions up to TLS 1.2
   without a classical group in the list are left out, with a note.

@@ -54,6 +54,7 @@ pqcscan path/to/your/solution --cbom cbom.json --sarif pqcscan.sarif
 | `--cbom <file>` | Also write a CycloneDX 1.6 CBOM (JSON) |
 | `--sarif <file>` | Also write SARIF 2.1.0 for GitHub code scanning (Critical, High and Medium findings) |
 | `--fail-on none\|medium\|high\|critical` | Exit code 1 if findings reach this level (for CI). Default: `none` |
+| `--openssl <version>` | The OpenSSL version nginx runs on (`3.0` to `3.6`, `4.0`, `4.1`, also with a patch number: `3.5.7`): its default TLS groups are used where the nginx configuration leaves them to OpenSSL |
 | `--exclude <dir>` | Skip folders with this name, repeatable. `bin`, `obj`, `.git`, `node_modules` are always skipped |
 | `--no-color` | Plain output (also when `NO_COLOR` is set or output is redirected) |
 | `--version` | Print the version |
@@ -122,6 +123,9 @@ configuration, inside the scanned folder), each `server_name` with each TLS port
   `ssl_prefer_server_ciphers on` is taken into account. A classical outcome is Critical even when a hybrid is listed; a
   note says which clients do get the hybrid.
 - `DEFAULT`, `auto` or no directive: the list comes from the OpenSSL build and is reported as such, neither safe nor classical.
+  With `--openssl 3.5` PqcScan uses the default list in the source of that version (from 3.5 on it starts with
+  X25519MLKEM768; before, it is classical). `openssl.cnf` and distribution patches can change it. The option does not
+  change how lists written in the configuration are read.
 - A group name PqcScan does not know is kept and noted.
 
 The codes and the expected results were checked against the
@@ -182,8 +186,10 @@ Beyond algorithms:
 - **TLS versions**: `protocol` components with `protocolProperties.type` and `version`.
 - **TLS endpoints** (nginx): a `protocol` component per `host:port` and version, with one `pqc:tls:group` property (the
   IANA code) for each configured group usable in that version, the list as written in `pqcscan:tls:groupList`, and
-  where it comes from in `pqcscan:tls:groupSource` (`configuration`, `openssl-build`, `not-known`). This is what is configured,
-  not what was observed on the wire.
+  where it comes from in `pqcscan:tls:groupSource` (`configuration`, `openssl-build`, `openssl-default:<version>` with
+  `--openssl`, `not-known`). This is what is configured, not what was observed on the wire.
+  Without `--openssl`, an endpoint whose groups come from the OpenSSL build has no `pqc:tls:group`: a CBOM reader that treats
+  an inventory as complete will read the empty group list as "no groups".
 - With `--profile cnsa2`, the profile is recorded in `metadata.properties`.
 
 Any tool that reads CycloneDX 1.6 can load it.

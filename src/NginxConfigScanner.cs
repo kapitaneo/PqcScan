@@ -10,9 +10,10 @@ internal static class NginxConfigScanner
 
     public static bool IsConfigFile(string file) => file.EndsWith(".conf", StringComparison.OrdinalIgnoreCase);
 
-    public static (IReadOnlyList<Finding> Findings, int Files) Scan(string root, IReadOnlyList<string> files, Func<string, string> relative)
+    public static (IReadOnlyList<Finding> Findings, int Files) Scan(string root, IReadOnlyList<string> files, Func<string, string> relative, OpenSslRelease? openSsl)
     {
         var (servers, count) = NginxConfig.Load(root, files, relative);
+        foreach (var server in servers) server.OpenSsl = openSsl;
         var findings = servers.Select(KeyExchange).Concat(servers.SelectMany(Versions))
             .GroupBy(f => (f.File, f.Line, f.Column, f.RuleId, f.Severity, f.Parameter, f.Undetermined, Notes: string.Join('\n', f.Notes)))
             .Select(g => WithEndpoints(g.First(), g.SelectMany(f => f.Endpoints).ToList()))
@@ -88,11 +89,17 @@ internal static class NginxConfigScanner
             undetermined = true;
         }
 
+        if (server.DefaultGroups is { } defaults)
+        {
+            notes.Add($"OpenSSL {server.OpenSsl!.Version} default: {defaults}");
+            if (server.Groups.Source == NginxValueSource.OpenSslBuild) notes.Add("openssl.cnf or a distribution's patch can change this default");
+            else if (tls13 && server.OpenSsl.DefaultKeywordNote is { } keywordNote) notes.Add(keywordNote);
+        }
         if (tls13)
         {
             if (undetermined) notes.AddRange(Unknown(server));
             if (list?.Unrecognised is { Count: > 0 } names) notes.Add($"group not recognised: {string.Join(", ", names)}");
-            var optional = list?.Entries.Where(e => e is { Optional: true, Group.Status: not QuantumStatus.Vulnerable }).Select(e => e.Name).ToList();
+            var optional = server.WrittenList?.Entries.Where(e => e is { Optional: true, Group.Status: not QuantumStatus.Vulnerable }).Select(e => e.Name).ToList();
             if (optional is { Count: > 0 }) notes.Add($"skipped if the OpenSSL build does not have it: {string.Join(", ", optional)}");
         }
         if (server.Endpoints.Select(e => e.VersionNote).FirstOrDefault(n => n is not null) is { } versionNote) notes.Add(versionNote);
@@ -109,7 +116,7 @@ internal static class NginxConfigScanner
 
         // Where to fix it: the groups, else the versions when those are the problem, else the server's listener.
         var directive = server.Groups.Directive ?? (tls13 ? null : server.Protocols.Directive) ?? server.Listens[0].Directive;
-        return At(new Finding(family, list is null || list.Entries.All(e => e.Opaque) ? Description(server) : list.Raw, "keyderive", severity,
+        return At(new Finding(family, server.WrittenList is not { } written || written.Entries.All(e => e.Opaque) ? Description(server) : written.Raw, "keyderive", severity,
             directive.File, directive.Line, directive.Column, directive.Name, Scanner.Trim(directive.Text))
         {
             Kind = AssetKind.TlsKeyExchange,
@@ -144,6 +151,7 @@ internal static class NginxConfigScanner
 
     private static string Description(NginxServer server) => server.Groups.Source switch
     {
+        _ when server.DefaultGroups is not null => $"OpenSSL {server.OpenSsl!.Version} default",
         NginxValueSource.OpenSslBuild => "set by the OpenSSL build",
         NginxValueSource.Config when server.GroupList!.UsesBuildDefault => "set by the OpenSSL build",
         _ => "not known",
@@ -151,7 +159,9 @@ internal static class NginxConfigScanner
 
     private static IEnumerable<string> Unknown(NginxServer server)
     {
-        if (server.Groups.Source == NginxValueSource.OpenSslBuild || server.GroupList is { UsesBuildDefault: true })
+        if (server is { OpenSsl.HasDefaultKeyword: false, GroupList.UsesBuildDefault: true })
+            yield return $"OpenSSL {server.OpenSsl.Version} does not know the DEFAULT keyword (new in 3.5)";
+        else if (server.Groups.Source == NginxValueSource.OpenSslBuild || server.GroupList is { UsesBuildDefault: true })
             yield return "the group list depends on the OpenSSL build nginx uses; whether it has a hybrid group is not known here";
         else if (server.Groups.Source == NginxValueSource.NotKnown)
             yield return server.IsFragment && server.MissingIncludes.Count == 0

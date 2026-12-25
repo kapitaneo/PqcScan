@@ -53,12 +53,19 @@ public sealed class TlsGroupList
     /// <summary>The list names a hybrid or pure ML-KEM group.</summary>
     public bool HasQuantumSafe => Entries.Any(e => e.Group is { Status: not QuantumStatus.Vulnerable });
 
-    public static TlsGroupList Parse(string raw)
+    /// <param name="defaultGroups">The groups DEFAULT stands for, when the OpenSSL version is known.</param>
+    public static TlsGroupList Parse(string raw, string? defaultGroups = null)
     {
         var tuples = new List<List<TlsGroupEntry>>();
         foreach (string tuple in raw.Split('/'))
         {
             tuples.Add([]);
+            AddTuple(tuple);
+        }
+        return new TlsGroupList(raw, tuples.Where(t => t.Count > 0).ToList());
+
+        void AddTuple(string tuple)
+        {
             foreach (string element in tuple.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
                 string name = element.TrimStart('*', '?', '-');
@@ -69,6 +76,17 @@ public sealed class TlsGroupList
                 {
                     foreach (var listed in tuples) listed.RemoveAll(e => IsSame(e, name));
                 }
+                else if (defaultGroups is not null && name.Equals(BuildDefault, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Its first tuple joins the current one, and what follows DEFAULT joins its last.
+                    string[] parts = defaultGroups.Split('/');
+                    AddTuple(parts[0]);
+                    foreach (string part in parts.Skip(1))
+                    {
+                        tuples.Add([]);
+                        AddTuple(part);
+                    }
+                }
                 else if (!tuples.Any(listed => listed.Any(e => IsSame(e, name))))
                 {
                     bool opaque = name.Equals(BuildDefault, StringComparison.OrdinalIgnoreCase) || name.IndexOfAny(['$', '{', '@', '%', '<']) >= 0;
@@ -76,7 +94,6 @@ public sealed class TlsGroupList
                 }
             }
         }
-        return new TlsGroupList(raw, tuples.Where(t => t.Count > 0).ToList());
     }
 
     /// <summary>The same group, also under another of its names.</summary>

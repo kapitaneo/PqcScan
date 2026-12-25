@@ -44,7 +44,7 @@ public sealed class Scanner(ScanOptions options)
         findings.AddRange(ScanJson(root, jsonFiles));
         findings.AddRange(CertificateScanner.Scan(certificateFiles, file => Relative(root, file)));
         findings.AddRange(ScriptScanner.Scan(scriptFiles, file => Relative(root, file)));
-        var nginx = NginxConfigScanner.Scan(root, files.Where(NginxConfigScanner.IsConfigFile).ToList(), file => Relative(root, file));
+        var nginx = NginxConfigScanner.Scan(root, files.Where(NginxConfigScanner.IsConfigFile).ToList(), file => Relative(root, file), options.OpenSsl);
         findings.AddRange(nginx.Findings);
 
         var ordered = Profiles.Apply(findings, options.Profile)
@@ -826,4 +826,5 @@ public sealed class Scanner(ScanOptions options)
     }
 }
 
-public sealed record ScanOptions(string Path, IReadOnlyList<string> Exclude, Profile Profile = Profile.Nist);
+/// <param name="OpenSsl">The OpenSSL version servers run on: decides the TLS groups their configuration leaves to it.</param>
+public sealed record ScanOptions(string Path, IReadOnlyList<string> Exclude, Profile Profile = Profile.Nist, OpenSslRelease? OpenSsl = null);

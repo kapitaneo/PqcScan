@@ -73,6 +73,10 @@ public sealed record TlsVersion(string Name, string ProtocolType, string Version
 /// </summary>
 public sealed record TlsGroup(string Name, int Code, QuantumStatus Status, bool Tls12 = true, bool Tls13 = true);
 
+/// <summary>An OpenSSL release series, "3.5", and what its source says about default groups.</summary>
+/// <param name="TupleFixPatch">The first patch release with the fix of CVE-2026-2673, when earlier ones of the series lack it.</param>
+public sealed record OpenSslSeries(string Name, string DefaultGroups, bool HasDefaultKeyword, int? TupleFixPatch = null);
+
 /// <summary>What PqcScan reads from an X.509 certificate. Times are UTC.</summary>
 public sealed record CertificateInfo(
     string Subject,

@@ -52,7 +52,21 @@ internal sealed class NginxServer
     /// <summary>The default server of one of its sockets, when its groups differ from this server's.</summary>
     public NginxServer? DefaultServerWithOtherGroups { get; set; }
 
-    public TlsGroupList? GroupList => Groups.Value is { } value ? _groupList ??= TlsGroupList.Parse(value) : null;
+    /// <summary>The OpenSSL version nginx uses, when given: it decides the groups the configuration leaves to the build.</summary>
+    public OpenSslRelease? OpenSsl { get; set; }
+
+    /// <summary>The list as written, with DEFAULT not resolved; null when there is none.</summary>
+    public TlsGroupList? WrittenList => Groups.Value is { } value ? _writtenList ??= TlsGroupList.Parse(value) : null;
+    private TlsGroupList? _writtenList;
+
+    /// <summary>The default list of the given OpenSSL version, when these groups use it.</summary>
+    public string? DefaultGroups => OpenSsl is not null
+        && (Groups.Source == NginxValueSource.OpenSslBuild || (WrittenList is { UsesBuildDefault: true } && OpenSsl.HasDefaultKeyword))
+            ? OpenSsl.DefaultGroups : null;
+
+    /// <summary>The groups in use, as far as they are known: the written list, with the defaults of the given OpenSSL version.</summary>
+    public TlsGroupList? GroupList => _groupList ??= DefaultGroups is null ? WrittenList
+        : TlsGroupList.Parse(Groups.Value ?? DefaultGroups, OpenSsl!.DefaultKeywordGroups);
     private TlsGroupList? _groupList;
 
     /// <summary>Each server name × each TLS port; IPv4 and IPv6 listeners on one port are one endpoint.</summary>
@@ -61,11 +75,12 @@ internal sealed class NginxServer
          from port in Listens.GroupBy(l => l.Port)
          select new TlsEndpoint(name, port.Key, VersionsFor(port), GroupList, Groups.Source switch
          {
+             _ when DefaultGroups is not null => $"openssl-default:{OpenSsl!.Version}",
              NginxValueSource.Config when GroupList!.UsesBuildDefault => "openssl-build",
              NginxValueSource.Config => "configuration",
              NginxValueSource.OpenSslBuild => "openssl-build",
              _ => "not-known",
-         }, Protocols.Directive ?? Listens[0].Directive)).ToList();
+         }, Protocols.Directive ?? Listens[0].Directive) { WrittenGroups = Groups.Value, DefaultGroups = DefaultGroups }).ToList();
     private IReadOnlyList<TlsEndpoint>? _endpoints;
 
     /// <summary>The versions a set of listeners takes: QUIC always uses TLS 1.3.</summary>

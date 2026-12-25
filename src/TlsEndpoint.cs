@@ -52,10 +52,16 @@ public sealed class TlsEndpoint
     /// <summary>The versions that are on but have no group in the list; null when there are none.</summary>
     public string? VersionNote { get; }
 
-    /// <summary>The configured list; null when there is none.</summary>
+    /// <summary>The groups in use, as far as they are known; null when nothing is.</summary>
     public TlsGroupList? Groups { get; }
 
-    /// <summary>"configuration"; "openssl-build" (DEFAULT, auto or no directive); "not-known".</summary>
+    /// <summary>The list as written in the configuration; null when there is none.</summary>
+    public string? WrittenGroups { get; init; }
+
+    /// <summary>The default list of the OpenSSL version given with --openssl, when the groups come from it.</summary>
+    public string? DefaultGroups { get; init; }
+
+    /// <summary>"configuration"; "openssl-build" (DEFAULT, auto or no directive); "openssl-default:3.5" (with --openssl 3.5); "not-known".</summary>
     public string GroupSource { get; }
 
     /// <summary>Where the TLS versions are set, else the listen directive.</summary>

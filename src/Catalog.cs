@@ -564,7 +564,8 @@ public static partial class Catalog
     /// <summary>
     /// Group names as OpenSSL accepts them (case-insensitively since 3.5), with their IANA codes. Checked against
     /// registry/groups.json of the PQC TLS Key-Exchange Regression Dataset v2.0.0 (https://zenodo.org/records/24992265);
-    /// ffdhe and brainpool, which it does not list, against include/internal/tlsgroups.h of OpenSSL 3.5.7.
+    /// ffdhe and brainpool, which it does not list, against include/internal/tlsgroups.h of OpenSSL 3.5.7, and the SM2 groups
+    /// against that of 4.1.1.
     /// Hybrid and pure ML-KEM groups exist only in TLS 1.3.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, TlsGroup> TlsGroupNames = new (TlsGroup Group, string[] Aliases)[]
@@ -585,15 +586,45 @@ public static partial class Catalog
         (new("ffdhe4096", 258, QuantumStatus.Vulnerable, Tls12: false), []),
         (new("ffdhe6144", 259, QuantumStatus.Vulnerable, Tls12: false), []),
         (new("ffdhe8192", 260, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("curveSM2", 41, QuantumStatus.Vulnerable, Tls12: false), []),
         (new("MLKEM512", 512, QuantumStatus.Safe, Tls12: false), []),
         (new("MLKEM768", 513, QuantumStatus.Safe, Tls12: false), []),
         (new("MLKEM1024", 514, QuantumStatus.Safe, Tls12: false), []),
         (new("SecP256r1MLKEM768", 4587, QuantumStatus.Hybrid, Tls12: false), []),
         (new("X25519MLKEM768", 4588, QuantumStatus.Hybrid, Tls12: false), []),
         (new("SecP384r1MLKEM1024", 4589, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("curveSM2MLKEM768", 4590, QuantumStatus.Hybrid, Tls12: false), []),
     }
     .SelectMany(g => g.Aliases.Prepend(g.Group.Name).Select(name => (Name: name, g.Group)))
     .ToDictionary(g => g.Name, g => g.Group, StringComparer.OrdinalIgnoreCase);
+
+    // supported_groups_default in ssl/t1_lib.c, tags openssl-3.0.0 and openssl-3.0.22 to openssl-3.4.0 and openssl-3.4.8 (the
+    // first and last of each series). Its GOST groups (34 to 40) are left out: they need a provider OpenSSL does not come with.
+    private const string OpenSsl30Groups = "X25519:secp256r1:X448:secp521r1:secp384r1:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192";
+
+    // TLS_DEFAULT_GROUP_LIST in ssl/t1_lib.c, the same in every tag from openssl-3.5.0 to 3.5.10 and openssl-3.6.0 to 3.6.5.
+    private const string OpenSsl35Groups = "?*X25519MLKEM768 / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1 / ?ffdhe2048:?ffdhe3072";
+
+    // The same in every tag from openssl-4.0.0 to 4.0.4, and openssl-4.1.0 and 4.1.1.
+    private const string OpenSsl40Groups = "?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ?*X25519:?secp256r1 / " +
+        "?X448:?secp384r1:?secp521r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072";
+
+    /// <summary>
+    /// The default groups by OpenSSL version (--openssl). The fix of CVE-2026-2673 (tuple_cb in ssl/t1_lib.c) is in
+    /// openssl-3.5.6, openssl-3.6.2 and openssl-4.0.0.
+    /// </summary>
+    public static readonly IReadOnlyList<OpenSslSeries> OpenSslVersions =
+    [
+        new("3.0", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.1", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.2", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.3", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.4", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.5", OpenSsl35Groups, HasDefaultKeyword: true, TupleFixPatch: 6),
+        new("3.6", OpenSsl35Groups, HasDefaultKeyword: true, TupleFixPatch: 2),
+        new("4.0", OpenSsl40Groups, HasDefaultKeyword: true),
+        new("4.1", OpenSsl40Groups, HasDefaultKeyword: true),
+    ];
 
     /// <summary>Note on TLS groups in the cnsa2 profile, so that inventory is not read as approval.</summary>
     public const string TlsGroupsNotJudged = "not judged against CNSA 2.0 yet";

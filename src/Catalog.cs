@@ -73,6 +73,15 @@ public static partial class Catalog
         "for firmware and software signing, LMS or XMSS (NIST SP 800-208).",
         Usage: "code/document signing");
 
+    // ---- TLS key exchange groups in server configuration (PQC034, PQC104) ----
+
+    public static readonly AlgorithmFamily TlsKeyExchange = new("TLS-KEX", "PQC034", "TLS groups", QuantumStatus.Vulnerable, "key-agree",
+        "Turn on TLS 1.3 and put X25519MLKEM768 first, in a tuple of its own: ssl_ecdh_curve X25519MLKEM768/X25519:prime256v1 " +
+        "(needs OpenSSL 3.5 or later). Set the list in the configuration rather than leaving it to the OpenSSL build.");
+
+    public static readonly AlgorithmFamily TlsHybridKeyExchange = new("TLS-KEX-Hybrid", "PQC104", "TLS groups", QuantumStatus.Hybrid, "key-agree",
+        "Hybrid: stays secure while either the classical or the ML-KEM part holds.");
+
     // ---- Key material in the repository (PQC041): Critical unless the key's algorithm is known to be quantum-safe ----
 
     public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
@@ -93,7 +102,7 @@ public static partial class Catalog
         "Move it to a secret store or pipeline secret, and rotate the certificate if the script was ever shared.");
 
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms, CodeSigning, PfxPassword];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms, CodeSigning, PfxPassword, TlsKeyExchange, TlsHybridKeyExchange];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -229,13 +238,15 @@ public static partial class Catalog
             ["PQC020"] = ("Data Protection key ring encrypted with RSA",
                 "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls.", "high"),
             ["PQC030"] = ("TLS version without hybrid key exchange",
-                "TLS versions pinned in code or in Kestrel JSON configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
+                "TLS versions pinned in code, in Kestrel JSON configuration or in nginx configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
             ["PQC031"] = ("Quantum-vulnerable SSH key type",
                 "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
             ["PQC032"] = ("CMS/PKCS#7 signing",
                 "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable.", "high"),
             ["PQC033"] = ("Code signing in scripts",
                 "Signing and build scripts (PowerShell, YAML pipelines, MSBuild, batch files) that sign code, load or create certificates, or encrypt with Protect-CmsMessage. Matched by name in script text.", "medium"),
+            ["PQC034"] = ("TLS key exchange without a hybrid group",
+                "The key exchange groups of a TLS server in nginx configuration (ssl_ecdh_curve, ssl_conf_command Groups) are classical, leave browser-like clients on a classical group although a hybrid one is on, or are not known from the configuration. Traffic recorded today can be decrypted once a quantum computer exists (harvest now, decrypt later).", "high"),
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
                 "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints.", "high"),
             ["PQC041"] = ("Private key in the repository",
@@ -254,6 +265,8 @@ public static partial class Catalog
                 "SLH-DSA (FIPS 205) signatures: quantum-safe, but not part of CNSA 2.0.", "high"),
             ["PQC103"] = ("Composite ML-DSA",
                 "Composite ML-DSA hybrid signatures, reported when outside the profile.", "high"),
+            ["PQC104"] = ("Hybrid TLS key exchange",
+                "A TLS server in nginx configuration whose groups give browser-like clients a hybrid ML-KEM key exchange.", "high"),
         };
 
     // ---- Certificate and key files (PQC040, PQC041) ----
@@ -525,6 +538,96 @@ public static partial class Catalog
         ["Kestrel", "Endpoints", "*", "SslProtocols"],
         ["Kestrel", "Endpoints", "*", "Sni", "*", "SslProtocols"],
     ];
+
+    // ---- nginx (PQC030, PQC034, PQC104) ----
+
+    /// <summary>ssl_protocols parameters and the SslProtocols member each one stands for; nginx compares them case-insensitively.</summary>
+    public static readonly IReadOnlyDictionary<string, string> NginxSslProtocols = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SSLv2"] = "Ssl2",
+        ["SSLv3"] = "Ssl3",
+        ["TLSv1"] = "Tls",
+        ["TLSv1.1"] = "Tls11",
+        ["TLSv1.2"] = "Tls12",
+        ["TLSv1.3"] = "Tls13",
+    };
+
+    /// <summary>ssl_conf_command names that set the groups (SSL_CONF_cmd(3): Curves is a synonym for Groups).</summary>
+    public static readonly IReadOnlySet<string> OpenSslGroupCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Groups", "Curves" };
+
+    /// <summary>ssl_conf_command names that limit the TLS versions.</summary>
+    public static readonly IReadOnlySet<string> OpenSslVersionCommands =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Protocol", "MinProtocol", "MaxProtocol" };
+
+    // ---- TLS key exchange groups (PQC034, PQC104) ----
+
+    /// <summary>
+    /// Group names as OpenSSL accepts them (case-insensitively since 3.5), with their IANA codes. Checked against
+    /// registry/groups.json of the PQC TLS Key-Exchange Regression Dataset v2.0.0 (https://zenodo.org/records/24992265);
+    /// ffdhe and brainpool, which it does not list, against include/internal/tlsgroups.h of OpenSSL 3.5.7, and the SM2 groups
+    /// against that of 4.1.1.
+    /// Hybrid and pure ML-KEM groups exist only in TLS 1.3.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, TlsGroup> TlsGroupNames = new (TlsGroup Group, string[] Aliases)[]
+    {
+        (new("secp256r1", 23, QuantumStatus.Vulnerable), ["prime256v1", "P-256"]),
+        (new("secp384r1", 24, QuantumStatus.Vulnerable), ["P-384"]),
+        (new("secp521r1", 25, QuantumStatus.Vulnerable), ["P-521"]),
+        (new("X25519", 29, QuantumStatus.Vulnerable), []),
+        (new("X448", 30, QuantumStatus.Vulnerable), []),
+        (new("brainpoolP256r1", 26, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP384r1", 27, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP512r1", 28, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP256r1tls13", 31, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("brainpoolP384r1tls13", 32, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("brainpoolP512r1tls13", 33, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe2048", 256, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe3072", 257, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe4096", 258, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe6144", 259, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe8192", 260, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("curveSM2", 41, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("MLKEM512", 512, QuantumStatus.Safe, Tls12: false), []),
+        (new("MLKEM768", 513, QuantumStatus.Safe, Tls12: false), []),
+        (new("MLKEM1024", 514, QuantumStatus.Safe, Tls12: false), []),
+        (new("SecP256r1MLKEM768", 4587, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("X25519MLKEM768", 4588, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("SecP384r1MLKEM1024", 4589, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("curveSM2MLKEM768", 4590, QuantumStatus.Hybrid, Tls12: false), []),
+    }
+    .SelectMany(g => g.Aliases.Prepend(g.Group.Name).Select(name => (Name: name, g.Group)))
+    .ToDictionary(g => g.Name, g => g.Group, StringComparer.OrdinalIgnoreCase);
+
+    // supported_groups_default in ssl/t1_lib.c, tags openssl-3.0.0 and openssl-3.0.22 to openssl-3.4.0 and openssl-3.4.8 (the
+    // first and last of each series). Its GOST groups (34 to 40) are left out: they need a provider OpenSSL does not come with.
+    private const string OpenSsl30Groups = "X25519:secp256r1:X448:secp521r1:secp384r1:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192";
+
+    // TLS_DEFAULT_GROUP_LIST in ssl/t1_lib.c, the same in every tag from openssl-3.5.0 to 3.5.10 and openssl-3.6.0 to 3.6.5.
+    private const string OpenSsl35Groups = "?*X25519MLKEM768 / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1 / ?ffdhe2048:?ffdhe3072";
+
+    // The same in every tag from openssl-4.0.0 to 4.0.4, and openssl-4.1.0 and 4.1.1.
+    private const string OpenSsl40Groups = "?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ?*X25519:?secp256r1 / " +
+        "?X448:?secp384r1:?secp521r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072";
+
+    /// <summary>
+    /// The default groups by OpenSSL version (--openssl). The fix of CVE-2026-2673 (tuple_cb in ssl/t1_lib.c) is in
+    /// openssl-3.5.6, openssl-3.6.2 and openssl-4.0.0.
+    /// </summary>
+    public static readonly IReadOnlyList<OpenSslSeries> OpenSslVersions =
+    [
+        new("3.0", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.1", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.2", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.3", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.4", OpenSsl30Groups, HasDefaultKeyword: false),
+        new("3.5", OpenSsl35Groups, HasDefaultKeyword: true, TupleFixPatch: 6),
+        new("3.6", OpenSsl35Groups, HasDefaultKeyword: true, TupleFixPatch: 2),
+        new("4.0", OpenSsl40Groups, HasDefaultKeyword: true),
+        new("4.1", OpenSsl40Groups, HasDefaultKeyword: true),
+    ];
+
+    /// <summary>Note on TLS groups in the cnsa2 profile, so that inventory is not read as approval.</summary>
+    public const string TlsGroupsNotJudged = "not judged against CNSA 2.0 yet";
 
     // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
 

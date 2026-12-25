@@ -23,6 +23,8 @@ public static class Profiles
 
     private static Finding ApplyCnsa2(Finding finding)
     {
+        if (finding.Kind == AssetKind.TlsKeyExchange) return finding with { Notes = [.. finding.Notes, Catalog.TlsGroupsNotJudged] };
+
         var notes = Cnsa2Notes(finding).ToList();
         if (notes.Count == 0) return finding;
 
@@ -72,11 +74,12 @@ public static class Profiles
 
     /// <summary>
     /// The "CNSA 2.0 readiness" row a finding belongs to (see Catalog.Cnsa2Readiness); null for private keys
-    /// in the repository, which are a secrets problem whatever the algorithm.
+    /// in the repository, which are a secrets problem whatever the algorithm, and for TLS groups, which this profile does
+    /// not judge yet.
     /// </summary>
     public static string? Cnsa2Category(Finding finding)
     {
-        if (finding.Kind is AssetKind.PrivateKey or AssetKind.Secret) return null;
+        if (finding.Kind is AssetKind.PrivateKey or AssetKind.Secret or AssetKind.TlsKeyExchange) return null;
         if (finding.Kind == AssetKind.Certificate) return "Certificates";
         if (finding.Kind == AssetKind.Protocol) return "Key establishment"; // TLS versions decide the key exchange
         var (family, _) = Catalog.Underlying(finding.Family, finding.Parameter);

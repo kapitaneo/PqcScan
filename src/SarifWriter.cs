@@ -146,6 +146,7 @@ public static class SarifWriter
             AssetKind.PrivateKey => $"{f.AssetName} in the repository",
             AssetKind.Secret => $"{f.AssetName} written in plain text ({f.Symbol}); the value is not shown",
             AssetKind.Protocol => $"{f.AssetName} enabled ({f.Symbol})",
+            AssetKind.TlsKeyExchange => $"{f.AssetName} ({f.Symbol})",
             _ => $"{f.AssetName} · {f.Function} ({f.Symbol})",
         };
         return f.Notes.Count == 0 ? text : $"{text}: {string.Join("; ", f.Notes)}";

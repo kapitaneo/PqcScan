@@ -54,6 +54,7 @@ pqcscan path/to/your/solution --cbom cbom.json --sarif pqcscan.sarif
 | `--cbom <file>` | Also write a CycloneDX 1.6 CBOM (JSON) |
 | `--sarif <file>` | Also write SARIF 2.1.0 for GitHub code scanning (Critical, High and Medium findings) |
 | `--fail-on none\|medium\|high\|critical` | Exit code 1 if findings reach this level (for CI). Default: `none` |
+| `--openssl <version>` | The OpenSSL version nginx runs on (`3.0` to `3.6`, `4.0`, `4.1`, also with a patch number: `3.5.7`): its default TLS groups are used where the nginx configuration leaves them to OpenSSL |
 | `--exclude <dir>` | Skip folders with this name, repeatable. `bin`, `obj`, `.git`, `node_modules` are always skipped |
 | `--no-color` | Plain output (also when `NO_COLOR` is set or output is redirected) |
 | `--version` | Print the version |
@@ -79,16 +80,18 @@ in a variable, or in Windows PowerShell 5.1 before `>`, run:
 | PQC005 | EdDSA | High | BouncyCastle `Ed25519Signer`, NSec `SignatureAlgorithm.Ed25519` |
 | PQC010 | JOSE algorithms | High / Critical | `"RS256"`, `"ES256"`, `"PS256"`, `"RSA-OAEP"`, `"ECDH-ES"`... in C# strings, `SecurityAlgorithms.*` and `*.json` config |
 | PQC020 | RSA (Data Protection) | Critical | `ProtectKeysWithCertificate`, `ProtectKeysWithAzureKeyVault`: the ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key |
-| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols`, `ServicePointManager.SecurityProtocol` (with a note: on .NET Core and later it affects only `HttpWebRequest`, `WebClient` and `FtpWebRequest`); in JSON config, `Kestrel:EndpointDefaults:SslProtocols`, `Kestrel:Endpoints:<name>:SslProtocols` and their `Sni:<host>` overrides |
+| PQC030 | TLS versions | High (SSL 2.0/3.0, TLS 1.0/1.1), Medium (TLS 1.2 without TLS 1.3) | `EnabledSslProtocols` on `SslServerAuthenticationOptions` / `SslClientAuthenticationOptions` (also `SocketsHttpHandler.SslOptions`), `HttpClientHandler.SslProtocols`, Kestrel `HttpsConnectionAdapterOptions.SslProtocols`, `ServicePointManager.SecurityProtocol` (with a note: on .NET Core and later it affects only `HttpWebRequest`, `WebClient` and `FtpWebRequest`); in JSON config, `Kestrel:EndpointDefaults:SslProtocols`, `Kestrel:Endpoints:<name>:SslProtocols` and their `Sni:<host>` overrides; in nginx configuration, `ssl_protocols` |
 | PQC031 | SSH key types | High; Critical for `ssh-dss` | `"ssh-rsa"`, `"ecdsa-sha2-nistp256"`, `"ssh-ed25519"`, `"ssh-dss"`... and public key lines (`"ssh-ed25519 AAAA..."`) in C# strings and JSON |
 | PQC032 | CMS / PKCS#7 signing | High | `CmsSigner`, `SignedCms.CheckSignature`: code and document signing. A `CmsSigner` given an `MLDsa` key is inventory |
 | PQC033 | Code signing in scripts | High (signing, certificate loads, certificate creation); Critical (`Protect-CmsMessage`) | `*.ps1`, `*.psm1`, `*.psd1`, `*.yml`, `*.yaml`, `*.props`, `*.targets`, `*.cmd`, `*.bat`: `Set-AuthenticodeSignature`, `signtool sign`, `AzureSignTool sign`, `dotnet nuget sign`, `nuget sign`, `sign code` (.NET Foundation Sign CLI); certificate loads (`X509Certificate2` `::new` / `New-Object`, `Get-PfxCertificate`, `Import-PfxCertificate`, `Cert:\...\My`, `-CodeSigningCert`; trust stores are skipped); `New-SelfSignedCertificate` with its key algorithm and size (RSA-2048 when neither is given); `Protect-CmsMessage` / `Unprotect-CmsMessage` (RSA key transport). Notes timestamp servers and signtool `/fd` / `/td` digests. Comments are skipped, PowerShell backtick continuations and splatting are followed |
+| PQC034 | TLS key exchange groups | Critical (browser-like clients get a classical group, also when a hybrid is on; or no TLS 1.3); Medium (no group in common with them); `UNKNOWN` (left to the OpenSSL build or not known), Medium for `--fail-on` | nginx `*.conf` files with TLS server blocks: `ssl_ecdh_curve`, `ssl_conf_command Groups` |
 | PQC040 | Certificates | High (RSA, ECDSA, EdDSA keys), Critical (DSA) | `*.pem`, `*.crt`, `*.cer`, `*.der`, PEM bundles or DER. Shows each certificate's purpose from Extended Key Usage, Key Usage and Basic Constraints (`Code signing`, `TLS server`, `CA`, `any purpose (no EKU)`...), with its own advice for code signing. Notes certificates valid past 2030, the Microsoft lifetime signing EKU and RSA keys allowed to encrypt keys (`keyEncipherment`) |
 | PQC041 | Private keys | Critical; inventory if the key is ML-DSA, ML-KEM or SLH-DSA | PEM private key blocks in those files and in `*.key`, DER PKCS#8 in `*.key`, OpenSSH keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`). The algorithm comes from the PEM label, the PKCS#8 AlgorithmIdentifier or the OpenSSH public key. `*.pfx` / `*.p12` are reported as present and never opened. Key contents are never printed |
 | PQC042 | PFX password in plain text | Critical | A certificate password written as a literal: `signtool /p "..."`, `ConvertTo-SecureString "..." -AsPlainText` (also with the value piped in), `nuget sign --certificate-password` / `-CertificatePassword`, `sign code certificate-store --password`, the second argument of `X509Certificate2`. Variables (`$env:X`, `$(X)`, `${{ secrets.X }}`, `%X%`, `%1`) are not flagged. **A secret-handling finding, not a quantum one.** These values are shown as `***`, and so are the values of other options and variables named like a secret (`-kvs`, `--api-key`, `$password = '...'`) in the source line of any script finding |
 | PQC050 | AES below 256 bits | Medium, `cnsa2` only | `aes.KeySize = 128`, `new AesCng { KeySize = 192 }` |
 | PQC051 | SHA-1, SHA-256 | Medium, `cnsa2` only | `SHA256.HashData`, `SHA1.Create()`, `HashAlgorithmName.SHA256`, `HMACSHA256` |
 | PQC100–103 | ML-KEM, ML-DSA, SLH-DSA, Composite ML-DSA | Safe; Medium in `cnsa2` outside CNSA 2.0 | .NET 10 `System.Security.Cryptography` PQC types, JOSE `"ML-DSA-65"` |
+| PQC104 | Hybrid TLS key exchange | Safe; not judged by `cnsa2` yet | nginx servers whose groups give browser-like clients a hybrid (X25519MLKEM768) |
 
 **Critical** means key agreement or encryption: data captured today can be decrypted later
 ("harvest now, decrypt later"). **High** means signatures: forgeable once a large quantum
@@ -107,6 +110,27 @@ Curves given by name or OID are read too, when the string is a constant:
 `ECCurve.CreateFromOid(...)` with `new Oid(...)`, `Oid.FromFriendlyName(...)` or `Oid.FromOidValue(...)`.
 The CNG, SEC 2 and X9.62 names and the OIDs of the NIST curves (`ECDSA_P384`, `secp384r1`,
 `prime256v1`, …) all map to P-256, P-384 or P-521, in any case; other curves keep their name.
+
+### TLS key exchange in nginx
+
+.NET apps often run behind nginx, and the TLS key exchange is set there. PqcScan reads the servers in `*.conf` files
+that are nginx configuration by content: values inherited from `http`, `include` (relative to the main
+configuration, inside the scanned folder), each `server_name` with each TLS port.
+
+- Whether a client gets the hybrid depends on order and tuples, not only on which groups are listed. PqcScan applies
+  the selection algorithm documented for OpenSSL 3.5 to a browser-like client (key shares for X25519MLKEM768 and X25519):
+  `X25519MLKEM768/X25519` gives it the hybrid, `X25519/X25519MLKEM768` and `MLKEM1024:X25519` give it X25519.
+  `ssl_prefer_server_ciphers on` is taken into account. A classical outcome is Critical even when a hybrid is listed; a
+  note says which clients do get the hybrid.
+- `DEFAULT`, `auto` or no directive: the list comes from the OpenSSL build and is reported as such, neither safe nor classical.
+  With `--openssl 3.5` PqcScan uses the default list in the source of that version (from 3.5 on it starts with
+  X25519MLKEM768; before, it is classical). `openssl.cnf` and distribution patches can change it. The option does not
+  change how lists written in the configuration are read.
+- A group name PqcScan does not know is kept and noted.
+
+The codes and the expected results were checked against the
+[PQC TLS Key-Exchange Regression Dataset](https://zenodo.org/records/24992265) v2.0.0 by Georgios Feretzakis and
+Alexandros Papaspyridis (CC BY 4.0).
 
 ## Profiles
 
@@ -160,6 +184,14 @@ Beyond algorithms:
   location and, when the key file names it, its algorithm (`algorithmRef`). The key itself is never
   written.
 - **TLS versions**: `protocol` components with `protocolProperties.type` and `version`.
+- **TLS endpoints** (nginx): a `protocol` component per `host:port` and version, with one `pqc:tls:group` property (the
+  IANA code) for each configured group usable in that version, the list as written in `pqcscan:tls:groupList`, and
+  where it comes from in `pqcscan:tls:groupSource` (`configuration`, `openssl-build`, `openssl-default:<version>` with
+  `--openssl`, `not-known`). This is what is configured, not what was observed on the wire.
+  When some or all groups are not known, `pqcscan:tls:groupsComplete` is `false`, and names PqcScan does not know are in
+  `pqcscan:tls:unrecognisedGroup`: the `pqc:tls:group` properties are then not the whole list.
+  Without `--openssl`, an endpoint whose groups come from the OpenSSL build has no `pqc:tls:group`: a CBOM reader that treats
+  an inventory as complete will read the empty group list as "no groups".
 - With `--profile cnsa2`, the profile is recorded in `metadata.properties`.
 
 Any tool that reads CycloneDX 1.6 can load it.
@@ -239,13 +271,20 @@ Alerts appear under **Security → Code scanning**.
 
 ## Limitations
 
-- C#, JSON, certificate/key files and signing/build scripts (PowerShell, YAML, MSBuild `.props`/`.targets`, batch) only:
+- C#, JSON, certificate/key files, signing/build scripts (PowerShell, YAML, MSBuild `.props`/`.targets`, batch) and nginx configuration only:
   no VB.NET, F#, Razor, `.csproj` or other XML config.
 - Scripts are matched line by line: values built at run time (variables, string concatenation, a signtool path in a
   variable), lines over 32,767 characters, multi-line YAML block scalars and PowerShell parameters spread over lines without a backtick are missed.
   The signing algorithm comes from the certificate, so a signing step is reported without one.
 - The console report shows the source line of a finding. In scripts, passwords are masked where PqcScan can tell that a
   value is one (see PQC042); a secret passed in another way, such as an option of a tool it does not know, is shown as written.
+- nginx: `stream` and `mail` servers and `proxy_ssl_*` (nginx as a client) are not read, nor are files with other names than
+  `*.conf` unless included. TLS versions limited through `ssl_conf_command` are noted, not evaluated. When several servers
+  share a port, OpenSSL may use the default server's group list for all of them: each server's own list is reported, with a
+  note where they differ. A TLS version up to 1.2 that is on, but has no classical group in the list, is left out of the
+  CBOM and noted (`pqcscan:tls:note`): it could only use a key exchange without ECDHE (RSA key transport or DHE, which need
+  an RSA certificate and such suites), and cannot complete with an ECDSA certificate. PqcScan reads neither the certificate
+  type nor the suites for this.
 - No full data-flow analysis: a key created in one method and passed around may show without a size.
 - Name-based matches can produce false positives, for example an unrelated string `"ES256"`.
 - TLS versions left to the OS are not known, and only JSON files are read for Kestrel's

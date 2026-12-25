@@ -56,6 +56,9 @@ public enum AssetKind
 
     /// <summary>A secret written in plain text, e.g. a PFX password in a signing script (PQC042). The value is never kept.</summary>
     Secret,
+
+    /// <summary>The key exchange groups of TLS servers (PQC034, PQC104); Parameter is the configured list.</summary>
+    TlsKeyExchange,
 }
 
 /// <summary>
@@ -63,6 +66,16 @@ public enum AssetKind
 /// protocolProperties type and version, severity, and an optional note.
 /// </summary>
 public sealed record TlsVersion(string Name, string ProtocolType, string Version, Severity Severity, string? Note = null);
+
+/// <summary>
+/// A TLS key exchange group: its name in the IANA registry, its code there, and the TLS versions it can be used in
+/// (OpenSSL 3.5 providers/common/capabilities.c): only 1.3, only up to 1.2, or both.
+/// </summary>
+public sealed record TlsGroup(string Name, int Code, QuantumStatus Status, bool Tls12 = true, bool Tls13 = true);
+
+/// <summary>An OpenSSL release series, "3.5", and what its source says about default groups.</summary>
+/// <param name="TupleFixPatch">The first patch release with the fix of CVE-2026-2673, when earlier ones of the series lack it.</param>
+public sealed record OpenSslSeries(string Name, string DefaultGroups, bool HasDefaultKeyword, int? TupleFixPatch = null);
 
 /// <summary>What PqcScan reads from an X.509 certificate. Times are UTC.</summary>
 public sealed record CertificateInfo(
@@ -120,6 +133,15 @@ public sealed record Finding(
     /// <summary>Set for AssetKind.PrivateKey when the key's algorithm is known.</summary>
     public KeyAlgorithm? KeyAlgorithm { get; init; }
 
+    /// <summary>
+    /// The scanned files do not decide this: neither quantum-vulnerable nor quantum-safe can be claimed. Reported apart
+    /// from both.
+    /// </summary>
+    public bool Undetermined { get; init; }
+
+    /// <summary>The TLS endpoints a finding in server configuration applies to; empty for code.</summary>
+    public IReadOnlyList<TlsEndpoint> Endpoints { get; init; } = [];
+
     /// <summary>What the report shows next to the asset: the function, or what was found ("certificate", "in repository", "enabled").</summary>
     public string What => Kind switch
     {
@@ -127,6 +149,7 @@ public sealed record Finding(
         AssetKind.PrivateKey => "in repository",
         AssetKind.Protocol => "enabled",
         AssetKind.Secret => "in plain text",
+        AssetKind.TlsKeyExchange => "key exchange",
         _ => Function,
     };
 
@@ -143,4 +166,5 @@ public sealed record ScanResult(
     IReadOnlyList<Finding> Findings,
     Profile Profile = Profile.Nist,
     int CertificateFiles = 0,
-    int ScriptFiles = 0);
+    int ScriptFiles = 0,
+    int NginxFiles = 0);

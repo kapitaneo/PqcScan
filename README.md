@@ -188,6 +188,8 @@ Beyond algorithms:
   IANA code) for each configured group usable in that version, the list as written in `pqcscan:tls:groupList`, and
   where it comes from in `pqcscan:tls:groupSource` (`configuration`, `openssl-build`, `openssl-default:<version>` with
   `--openssl`, `not-known`). This is what is configured, not what was observed on the wire.
+  When some or all groups are not known, `pqcscan:tls:groupsComplete` is `false`, and names PqcScan does not know are in
+  `pqcscan:tls:unrecognisedGroup`: the `pqc:tls:group` properties are then not the whole list.
   Without `--openssl`, an endpoint whose groups come from the OpenSSL build has no `pqc:tls:group`: a CBOM reader that treats
   an inventory as complete will read the empty group list as "no groups".
 - With `--profile cnsa2`, the profile is recorded in `metadata.properties`.

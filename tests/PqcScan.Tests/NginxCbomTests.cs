@@ -78,6 +78,17 @@ public class NginxCbomTests
         Assert.Equal(["notAGroup"], Values(component, "pqcscan:tls:unrecognisedGroup"));
     }
 
+    [Theory]
+    [InlineData("ssl_ecdh_curve X25519:notAGroup;", true)] // or it reads as a complete classical list
+    [InlineData("ssl_ecdh_curve X25519:DEFAULT;", true)]
+    [InlineData("ssl_ecdh_curve DEFAULT;", true)]
+    [InlineData("", true)]
+    [InlineData("include /etc/nginx/tls.conf;", true)]
+    [InlineData("ssl_ecdh_curve X25519:prime256v1;", false)]
+    public void Group_lists_that_are_not_fully_known_are_marked(string directive, bool marked) =>
+        Assert.All(Protocols(Server("a.test", "ssl_protocols TLSv1.2 TLSv1.3; " + directive)),
+            c => Assert.Equal(marked ? ["false"] : [], Values(c, "pqcscan:tls:groupsComplete")));
+
     [Fact]
     public void Versions_that_are_not_set_are_left_out()
     {

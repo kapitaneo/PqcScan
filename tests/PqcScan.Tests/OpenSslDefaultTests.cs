@@ -76,6 +76,7 @@ public class OpenSslDefaultTests
         Assert.Equal([Default35], Values(components[1], "pqcscan:tls:opensslDefaultGroupList"));
 
         components = Components(ScanServer("", "3.5.7"));
+        Assert.Empty(Values(components[1], "pqcscan:tls:groupsComplete")); // known now
         Assert.Empty(Values(components[1], "pqcscan:tls:groupList"));
         Assert.Equal(["openssl-default:3.5.7"], Values(components[1], "pqcscan:tls:groupSource"));
 

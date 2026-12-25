@@ -1627,6 +1627,10 @@
         {
           "name": "pqcscan:tls:groupSource",
           "value": "openssl-build"
+        },
+        {
+          "name": "pqcscan:tls:groupsComplete",
+          "value": "false"
         }
       ]
     },
@@ -1656,6 +1660,10 @@
         {
           "name": "pqcscan:tls:groupSource",
           "value": "openssl-build"
+        },
+        {
+          "name": "pqcscan:tls:groupsComplete",
+          "value": "false"
         },
         {
           "name": "pqcscan:rule",

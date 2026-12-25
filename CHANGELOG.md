@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CBOM, `pqcscan:tls:groupSource` is then `openssl-default:<version>`.
 - PQC030 also reads `ssl_protocols` in nginx configuration, with the severities used for code.
 - CBOM: a protocol component per nginx TLS endpoint and version, with `pqc:tls:group` properties. Versions up to TLS 1.2
-  without a classical group in the list are left out, with a note.
+  without a classical group in the list are left out, with a note. `pqcscan:tls:groupsComplete` is `false` when some groups
+  are not known; unknown names are in `pqcscan:tls:unrecognisedGroup`.
 - `samples/Demo/nginx/nginx.conf`.
 
 ### Changed

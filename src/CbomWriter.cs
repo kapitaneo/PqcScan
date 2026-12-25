@@ -215,6 +215,7 @@ public static class CbomWriter
         properties.Add(Property("pqcscan:tls:groupSource", endpoint.GroupSource));
         if (endpoint.DefaultGroups is { } defaults) properties.Add(Property("pqcscan:tls:opensslDefaultGroupList", defaults));
         foreach (string name in endpoint.Groups?.Unrecognised ?? []) properties.Add(Property("pqcscan:tls:unrecognisedGroup", name));
+        if (endpoint.Groups is not { IsComplete: true }) properties.Add(Property("pqcscan:tls:groupsComplete", "false"));
         if (endpoint.VersionNote is { } note) properties.Add(Property("pqcscan:tls:note", note));
         foreach (string rule in findings.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
         {

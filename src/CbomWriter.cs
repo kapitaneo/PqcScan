@@ -8,7 +8,8 @@ namespace PqcScan;
 /// component per algorithm and parameter set, with every place it occurs as evidence.
 /// Certificate files add a certificate component, its subject public key (related-crypto-material
 /// pointing at the algorithm) and its signature algorithm; private keys add a related-crypto-material
-/// component without a value, as do passwords written in plain text; TLS versions enabled in code add protocol components.
+/// component without a value, as do passwords written in plain text; TLS versions enabled in code add protocol components,
+/// and so does each TLS endpoint of a server configuration, one per version, with its key exchange groups.
 /// </summary>
 public static class CbomWriter
 {
@@ -70,11 +71,13 @@ public static class CbomWriter
             });
         }
 
-        var protocols = result.Findings.Where(f => f.Kind == AssetKind.Protocol);
+        // Findings with endpoints (server configuration) are recorded on the endpoint components below.
+        var protocols = result.Findings.Where(f => f is { Kind: AssetKind.Protocol, Endpoints.Count: 0 });
         foreach (var protocol in protocols.GroupBy(f => (f.Family, f.Parameter)).OrderBy(g => g.First().AssetName, StringComparer.Ordinal))
         {
             components.Add(Protocol(protocol.ToList(), result.Profile));
         }
+        foreach (var component in Endpoints(result)) components.Add(component);
 
         var certificates = result.Findings.Where(f => f is { Kind: AssetKind.Certificate, Certificate: not null }).ToList();
         foreach (var signature in certificates.GroupBy(f => f.Certificate!.SignatureAlgorithmOid).OrderBy(g => g.First().Certificate!.SignatureAlgorithm, StringComparer.Ordinal))
@@ -160,6 +163,85 @@ public static class CbomWriter
                 ["protocolProperties"] = protocolProperties,
             },
             ["evidence"] = Evidence(findings),
+            ["properties"] = properties,
+        };
+    }
+
+    // ---------------- TLS endpoints ----------------
+
+    /// <summary>
+    /// One protocol component per endpoint and TLS version, named "host:port", with a pqc:tls:group property (the IANA code)
+    /// for each configured group usable in that version. The property is a convention of the PQC TLS Key-Exchange Regression
+    /// Dataset (https://zenodo.org/records/24992265). Its pqc:tls:observed-absent-group is never written: a group that is
+    /// missing from a configuration was not observed to be absent.
+    /// </summary>
+    private static IEnumerable<JsonObject> Endpoints(ScanResult result)
+    {
+        var refs = new HashSet<string>(StringComparer.Ordinal);
+        var endpoints = result.Findings.SelectMany(f => f.Endpoints.Select(e => (Endpoint: e, Finding: f))).GroupBy(x => x.Endpoint, x => x.Finding)
+            .OrderBy(g => g.Key.Name, StringComparer.Ordinal).ThenBy(g => g.Key.File, StringComparer.Ordinal).ThenBy(g => g.Key.Line).ThenBy(g => g.Key.Column);
+        foreach (var group in endpoints)
+        {
+            var endpoint = group.Key;
+            foreach (var version in endpoint.Versions)
+            {
+                // The key exchange verdict is about the newest version; an older one has its own rule, if any.
+                var findings = group.Where(f => f.Kind == AssetKind.TlsKeyExchange ? version == endpoint.Versions[^1] : f.Parameter == version.Name).ToList();
+
+                string protocol = version.ProtocolType == "tls" ? "tls" : "ssl";
+                string reference = $"crypto/protocol/{endpoint.Name}/{protocol}{(version.Version is null ? "" : $"/{version.Version}")}";
+                if (!refs.Add(reference)) // the same endpoint in another file or server block
+                {
+                    string unique = reference += $"@{Slug(endpoint.File)}-{endpoint.Line}";
+                    for (int i = 2; !refs.Add(reference); i++) reference = $"{unique}-{i}";
+                }
+                yield return Endpoint(endpoint, version, findings, reference, result.Profile);
+            }
+        }
+    }
+
+    private static JsonObject Endpoint(TlsEndpoint endpoint, TlsEndpointVersion version, IReadOnlyList<Finding> findings, string reference, Profile profile)
+    {
+        var protocolProperties = new JsonObject { ["type"] = version.ProtocolType };
+        if (version.Version is not null) protocolProperties["version"] = version.Version;
+
+        var properties = new JsonArray();
+        foreach (var group in version.Groups)
+        {
+            properties.Add(Property("pqc:tls:group", group.Code.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        if (endpoint.Groups is { } list) properties.Add(Property("pqcscan:tls:groupList", list.Raw));
+        properties.Add(Property("pqcscan:tls:groupSource", endpoint.GroupSource));
+        foreach (string name in endpoint.Groups?.Unrecognised ?? []) properties.Add(Property("pqcscan:tls:unrecognisedGroup", name));
+        foreach (string rule in findings.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal))
+        {
+            properties.Add(Property("pqcscan:rule", rule));
+        }
+        foreach (string recommendation in findings.Select(f => Profiles.Recommendation(f.Family, profile)).Distinct())
+        {
+            properties.Add(Property("pqcscan:recommendation", recommendation));
+        }
+
+        return new JsonObject
+        {
+            ["type"] = "cryptographic-asset",
+            ["bom-ref"] = reference,
+            ["name"] = endpoint.Name,
+            ["cryptoProperties"] = new JsonObject
+            {
+                ["assetType"] = "protocol",
+                ["protocolProperties"] = protocolProperties,
+            },
+            ["evidence"] = findings.Count > 0 ? Evidence(findings) : new JsonObject
+            {
+                ["occurrences"] = new JsonArray(new JsonObject
+                {
+                    ["location"] = endpoint.File,
+                    ["line"] = endpoint.Line,
+                    ["offset"] = endpoint.Column,
+                    ["symbol"] = endpoint.Symbol,
+                }),
+            },
             ["properties"] = properties,
         };
     }

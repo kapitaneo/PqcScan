@@ -1,0 +1,157 @@
+namespace PqcScan;
+
+/// <summary>
+/// TLS servers in nginx configuration: the key exchange groups (PQC034; PQC104 when browser-like clients get a hybrid)
+/// and the TLS versions (PQC030, as in code). One finding per directive and verdict, naming the endpoints it applies to.
+/// </summary>
+internal static class NginxConfigScanner
+{
+    private const int EndpointsInNote = 10;
+
+    public static bool IsConfigFile(string file) => file.EndsWith(".conf", StringComparison.OrdinalIgnoreCase);
+
+    public static (IReadOnlyList<Finding> Findings, int Files) Scan(string root, IReadOnlyList<string> files, Func<string, string> relative)
+    {
+        var (servers, count) = NginxConfig.Load(root, files, relative);
+        var findings = servers.Select(KeyExchange).Concat(servers.SelectMany(Versions))
+            .GroupBy(f => (f.File, f.Line, f.Column, f.RuleId, f.Severity, f.Parameter, f.Undetermined, Notes: string.Join('\n', f.Notes)))
+            .Select(g => WithEndpoints(g.First(), g.SelectMany(f => f.Endpoints).ToList()))
+            .ToList();
+        return (findings, count);
+    }
+
+    private static Finding WithEndpoints(Finding finding, IReadOnlyList<TlsEndpoint> endpoints)
+    {
+        var names = endpoints.Select(e => e.Name).Distinct().ToList();
+        string more = names.Count > EndpointsInNote ? $" and {names.Count - EndpointsInNote} more" : "";
+        return finding with
+        {
+            Endpoints = endpoints,
+            Notes = [.. finding.Notes, $"endpoints: {string.Join(", ", names.Take(EndpointsInNote))}{more}"],
+        };
+    }
+
+    // ---------------- key exchange ----------------
+
+    private static Finding KeyExchange(NginxServer server)
+    {
+        var list = server.GroupList;
+        var versions = server.VersionsFor(server.Listens);
+        bool tls13 = versions?.Contains(Catalog.TlsVersionWithPqc) != false; // also when the versions are not known
+        var notes = new List<string>();
+
+        var family = Catalog.TlsKeyExchange;
+        var severity = Severity.Medium;
+        bool undetermined = false;
+
+        if (!tls13)
+        {
+            severity = Severity.Critical;
+            notes.Add("TLS 1.3 is not on, and hybrid and ML-KEM groups exist only there: key exchange is classical, harvest-now-decrypt-later applies");
+        }
+        else if (list is { IsComplete: true, HasQuantumSafe: false })
+        {
+            severity = Severity.Critical;
+            notes.Add("no hybrid or ML-KEM group: key exchange is classical, harvest-now-decrypt-later applies");
+        }
+        else if (list is { HasQuantumSafe: true })
+        {
+            var (known, group) = list.Negotiate(TlsClient.Browser, server.PrefersServerOrder);
+            if (!known)
+            {
+                undetermined = true;
+            }
+            else if (group is { Status: not QuantumStatus.Vulnerable })
+            {
+                (family, severity) = (Catalog.TlsHybridKeyExchange, Severity.Info);
+                if (list.Negotiate(TlsClient.X25519ShareOnly, server.PrefersServerOrder) is { Group: { Status: QuantumStatus.Vulnerable } guessed })
+                {
+                    notes.Add($"a client that sends only an X25519 key share gets classical {guessed.Name}: " +
+                              "a tuple of its own (X25519MLKEM768/...) makes the server ask for the hybrid");
+                }
+            }
+            else if (group is not null)
+            {
+                string preference = server.PrefersServerOrder ? " (with ssl_prefer_server_ciphers on)" : "";
+                notes.Add($"a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical {group.Name}{preference}");
+            }
+            else
+            {
+                notes.Add("a browser-like client that offers X25519MLKEM768 and X25519 has no group in common with this list in TLS 1.3");
+            }
+        }
+        else
+        {
+            undetermined = true;
+        }
+
+        if (tls13)
+        {
+            if (undetermined) notes.AddRange(Unknown(server));
+            if (list?.Unrecognised is { Count: > 0 } names) notes.Add($"group not recognised: {string.Join(", ", names)}");
+            var optional = list?.Entries.Where(e => e is { Optional: true, Group.Status: not QuantumStatus.Vulnerable }).Select(e => e.Name).ToList();
+            if (optional is { Count: > 0 }) notes.Add($"skipped if the OpenSSL build does not have it: {string.Join(", ", optional)}");
+            if (list is { IsComplete: true } && versions?.Contains(Catalog.TlsVersionWithoutPqc) == true && !list.Entries.Any(e => e.Group!.Tls12))
+                notes.Add("TLS 1.2 is on, but the list has no group for it: only a key exchange without ECDHE can work there");
+        }
+        if (versions is null)
+        {
+            notes.Add(server.Protocols.Source == NginxValueSource.OpenSslBuild
+                ? "ssl_protocols is not set: TLS 1.3 is on by default only since nginx 1.23.4"
+                : "the TLS versions are not known");
+        }
+        if (server.VersionCommands.Count > 0) notes.Add($"ssl_conf_command {string.Join(", ", server.VersionCommands)} also limits the TLS versions and is not evaluated");
+        if (server.MissingIncludes.Count > 0) notes.Add($"include not read: {string.Join(", ", server.MissingIncludes)}");
+        if (server.DefaultServerWithOtherGroups is { } other)
+            notes.Add($"OpenSSL may use the group list of the default server ({other.Names[0]}: {other.Groups.Value ?? Description(other)}) for this name");
+
+        // Where to fix it: the groups, else the versions when those are the problem, else the server's listener.
+        var directive = server.Groups.Directive ?? (tls13 ? null : server.Protocols.Directive) ?? server.Listens[0].Directive;
+        return At(new Finding(family, list is null || list.Entries.All(e => e.Opaque) ? Description(server) : list.Raw, "keyderive", severity,
+            directive.File, directive.Line, directive.Column, directive.Name, Scanner.Trim(directive.Text))
+        {
+            Kind = AssetKind.TlsKeyExchange,
+            Undetermined = undetermined,
+            Notes = notes,
+            Endpoints = server.Endpoints,
+        }, directive.Last);
+    }
+
+    private static string Description(NginxServer server) => server.Groups.Source switch
+    {
+        NginxValueSource.OpenSslBuild => "set by the OpenSSL build",
+        NginxValueSource.Config when server.GroupList!.UsesBuildDefault => "set by the OpenSSL build",
+        _ => "not known",
+    };
+
+    private static IEnumerable<string> Unknown(NginxServer server)
+    {
+        if (server.Groups.Source == NginxValueSource.OpenSslBuild || server.GroupList is { UsesBuildDefault: true })
+            yield return "the group list depends on the OpenSSL build nginx uses; whether it has a hybrid group is not known here";
+        else if (server.Groups.Source == NginxValueSource.NotKnown)
+            yield return server.IsFragment && server.MissingIncludes.Count == 0
+                ? "no group list in this file: it may come from the http block that includes it, else from the OpenSSL build"
+                : "no group list in the files read: it may be in an include that was not, else it comes from the OpenSSL build";
+    }
+
+    // ---------------- versions (PQC030) ----------------
+
+    /// <summary>PQC030 for the versions of ssl_protocols, with the severities used for code, each at the parameter that turns it on.</summary>
+    private static IEnumerable<Finding> Versions(NginxServer server)
+    {
+        if (server.VersionsFor(server.Listens) is not { } versions || server.Protocols.Directive is not { } directive) yield break;
+        foreach (var (name, version) in Catalog.ReportedTlsVersions(versions.ToHashSet(StringComparer.Ordinal), addsToDefaults: false))
+        {
+            var word = directive.Args.First(a => Catalog.NginxSslProtocols.GetValueOrDefault(a.Value) == name);
+            yield return At(new Finding(Catalog.Tls, version.Name, "other", version.Severity,
+                directive.File, word.Line, word.Column, directive.Name, Scanner.Trim(directive.Text))
+            {
+                Kind = AssetKind.Protocol,
+                Notes = version.Note is { } note ? [note] : [],
+                Endpoints = server.Endpoints,
+            }, word);
+        }
+    }
+
+    private static Finding At(Finding finding, NginxWord end) => finding with { EndLine = end.EndLine, EndColumn = end.EndColumn };
+}

@@ -73,6 +73,15 @@ public static partial class Catalog
         "for firmware and software signing, LMS or XMSS (NIST SP 800-208).",
         Usage: "code/document signing");
 
+    // ---- TLS key exchange groups in server configuration (PQC034, PQC104) ----
+
+    public static readonly AlgorithmFamily TlsKeyExchange = new("TLS-KEX", "PQC034", "TLS groups", QuantumStatus.Vulnerable, "key-agree",
+        "Turn on TLS 1.3 and put X25519MLKEM768 first, in a tuple of its own: ssl_ecdh_curve X25519MLKEM768/X25519:prime256v1 " +
+        "(needs OpenSSL 3.5 or later). Set the list in the configuration rather than leaving it to the OpenSSL build.");
+
+    public static readonly AlgorithmFamily TlsHybridKeyExchange = new("TLS-KEX-Hybrid", "PQC104", "TLS groups", QuantumStatus.Hybrid, "key-agree",
+        "Hybrid: stays secure while either the classical or the ML-KEM part holds.");
+
     // ---- Key material in the repository (PQC041): Critical unless the key's algorithm is known to be quantum-safe ----
 
     public static readonly AlgorithmFamily PrivateKeyMaterial = new("PrivateKey", "PQC041", "Private key", QuantumStatus.Vulnerable, "other",
@@ -93,7 +102,7 @@ public static partial class Catalog
         "Move it to a secret store or pipeline secret, and rotate the certificate if the script was ever shared.");
 
     public static IReadOnlyList<AlgorithmFamily> All { get; } =
-        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms, CodeSigning, PfxPassword];
+        [Rsa, Ecdsa, Ecdh, Dh, X25519, Dsa, EdDsa, Jose, MlKem, MlDsa, SlhDsa, CompositeMlDsa, Aes, Sha, Hmac, PrivateKeyMaterial, Tls, Ssh, Cms, CodeSigning, PfxPassword, TlsKeyExchange, TlsHybridKeyExchange];
 
     // ---- System.Security.Cryptography types (matched on the type or any base type) ----
 
@@ -229,13 +238,15 @@ public static partial class Catalog
             ["PQC020"] = ("Data Protection key ring encrypted with RSA",
                 "The ASP.NET Core Data Protection key ring is encrypted at rest with an RSA key (ProtectKeysWithCertificate, ProtectKeysWithAzureKeyVault); a copied key store can be decrypted once RSA falls.", "high"),
             ["PQC030"] = ("TLS version without hybrid key exchange",
-                "TLS versions pinned in code or in Kestrel JSON configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
+                "TLS versions pinned in code, in Kestrel JSON configuration or in nginx configuration: SSL 3.0, TLS 1.0 or TLS 1.1, or TLS 1.2 without TLS 1.3, which cannot negotiate a hybrid ML-KEM key exchange.", "high"),
             ["PQC031"] = ("Quantum-vulnerable SSH key type",
                 "An SSH key type based on RSA, DSA, ECDSA or EdDSA, in a string literal or JSON value.", "medium"),
             ["PQC032"] = ("CMS/PKCS#7 signing",
                 "CMS (PKCS#7) signing or signature verification, used for code and document signing. RSA and ECDSA signer keys are quantum-vulnerable.", "high"),
             ["PQC033"] = ("Code signing in scripts",
                 "Signing and build scripts (PowerShell, YAML pipelines, MSBuild, batch files) that sign code, load or create certificates, or encrypt with Protect-CmsMessage. Matched by name in script text.", "medium"),
+            ["PQC034"] = ("TLS key exchange without a hybrid group",
+                "The key exchange groups of a TLS server in nginx configuration (ssl_ecdh_curve, ssl_conf_command Groups) are classical, leave browser-like clients on a classical group although a hybrid one is on, or are not known from the configuration. Traffic recorded today can be decrypted once a quantum computer exists (harvest now, decrypt later).", "high"),
             ["PQC040"] = ("Certificate with a quantum-vulnerable key",
                 "An X.509 certificate file (PEM or DER) whose public key is RSA, ECDSA, EdDSA or DSA. The report names its purpose from Extended Key Usage, Key Usage and Basic Constraints.", "high"),
             ["PQC041"] = ("Private key in the repository",
@@ -254,6 +265,8 @@ public static partial class Catalog
                 "SLH-DSA (FIPS 205) signatures: quantum-safe, but not part of CNSA 2.0.", "high"),
             ["PQC103"] = ("Composite ML-DSA",
                 "Composite ML-DSA hybrid signatures, reported when outside the profile.", "high"),
+            ["PQC104"] = ("Hybrid TLS key exchange",
+                "A TLS server in nginx configuration whose groups give browser-like clients a hybrid ML-KEM key exchange.", "high"),
         };
 
     // ---- Certificate and key files (PQC040, PQC041) ----
@@ -581,6 +594,9 @@ public static partial class Catalog
     }
     .SelectMany(g => g.Aliases.Prepend(g.Group.Name).Select(name => (Name: name, g.Group)))
     .ToDictionary(g => g.Name, g => g.Group, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Note on TLS groups in the cnsa2 profile, so that inventory is not read as approval.</summary>
+    public const string TlsGroupsNotJudged = "not judged against CNSA 2.0 yet";
 
     // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
 

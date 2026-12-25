@@ -7,7 +7,7 @@ namespace PqcScan;
 
 /// <summary>
 /// Scans C# sources with Roslyn and JSON config with regexes; certificate and key files go to CertificateScanner,
-/// signing and build scripts to ScriptScanner.
+/// signing and build scripts to ScriptScanner, nginx configuration to NginxConfigScanner.
 /// All C# files go into one compilation referencing the running .NET runtime, so calls into
 /// System.Security.Cryptography resolve semantically. Third-party APIs (IdentityModel,
 /// BouncyCastle, NSec) are not referenced and are matched by name instead.
@@ -44,13 +44,15 @@ public sealed class Scanner(ScanOptions options)
         findings.AddRange(ScanJson(root, jsonFiles));
         findings.AddRange(CertificateScanner.Scan(certificateFiles, file => Relative(root, file)));
         findings.AddRange(ScriptScanner.Scan(scriptFiles, file => Relative(root, file)));
+        var nginx = NginxConfigScanner.Scan(root, files.Where(NginxConfigScanner.IsConfigFile).ToList(), file => Relative(root, file));
+        findings.AddRange(nginx.Findings);
 
         var ordered = Profiles.Apply(findings, options.Profile)
-            .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId))
+            .DistinctBy(f => (f.File, f.Line, f.Family.Key, f.Parameter, f.Function, f.Symbol, f.RuleId, Endpoints: string.Join(',', f.Endpoints.Select(e => e.Name))))
             .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ThenBy(f => f.Column)
             .ToList();
 
-        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count, scriptFiles.Count);
+        return new ScanResult(root, csFiles.Count, jsonFiles.Count, ordered, options.Profile, certificateFiles.Count, scriptFiles.Count, nginx.Files);
     }
 
     // ---------------- files ----------------

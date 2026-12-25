@@ -16,6 +16,7 @@ public static class ConsoleReport
             Severity.Medium => Paint("MEDIUM  ", "36"),
             _ => Paint("SAFE    ", "32"),
         };
+        string unknownLabel = Paint("UNKNOWN ", "35");
 
         bool cnsa2 = result.Profile == Profile.Cnsa2;
 
@@ -23,13 +24,17 @@ public static class ConsoleReport
         string profile = cnsa2 ? " · profile cnsa2 (CNSA 2.0)" : "";
         string scripts = result.ScriptFiles > 0 ? $", {result.ScriptFiles} script files" : "";
         string certificates = result.CertificateFiles > 0 ? $", {result.CertificateFiles} certificate/key files" : "";
-        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files{scripts}{certificates}){profile}"));
+        string nginx = result.NginxFiles > 0 ? $", {result.NginxFiles} nginx config files" : "";
+        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files{scripts}{certificates}{nginx}){profile}"));
         output.WriteLine();
 
         // Critical/High are quantum-vulnerable, Info is the quantum-safe inventory; Medium sits in between.
-        var vulnerable = result.Findings.Where(f => f.Severity >= Severity.High).ToList();
-        var medium = result.Findings.Where(f => f.Severity == Severity.Medium).ToList();
-        var safe = result.Findings.Where(f => f.Severity == Severity.Info).ToList();
+        // What the scanned files do not decide is none of these.
+        var undetermined = result.Findings.Where(f => f.Undetermined).ToList();
+        var determined = result.Findings.Where(f => !f.Undetermined).ToList();
+        var vulnerable = determined.Where(f => f.Severity >= Severity.High).ToList();
+        var medium = determined.Where(f => f.Severity == Severity.Medium).ToList();
+        var safe = determined.Where(f => f.Severity == Severity.Info).ToList();
 
         void Section(string title, IReadOnlyList<Finding> items)
         {
@@ -48,7 +53,7 @@ public static class ConsoleReport
                 {
                     string where = $"{f.Line}:{f.Column}".PadRight(8);
                     string what = $"{f.AssetName} · {f.What}".PadRight(30);
-                    output.WriteLine($"    {where}{SeverityLabel(f.Severity)}  {f.RuleId}  {what} {Dim(f.Snippet)}");
+                    output.WriteLine($"    {where}{(f.Undetermined ? unknownLabel : SeverityLabel(f.Severity))}  {f.RuleId}  {what} {Dim(f.Snippet)}");
                     foreach (string note in f.Notes)
                     {
                         output.WriteLine($"{new string(' ', 22)}{Dim("↳ " + note)}");
@@ -63,6 +68,7 @@ public static class ConsoleReport
         {
             Section(cnsa2 ? "Not CNSA 2.0 compliant (not quantum-vulnerable)" : "Blocks the PQC migration (not quantum-vulnerable)", medium);
         }
+        if (undetermined.Count > 0) Section("Not decided by the scanned files (check the server)", undetermined);
         Section("Quantum-safe and hybrid (inventory)", safe);
 
         output.WriteLine(Bold("Summary"));
@@ -75,6 +81,7 @@ public static class ConsoleReport
             string meaning = cnsa2 ? "not CNSA 2.0 compliant, but not quantum-vulnerable" : "not quantum-vulnerable, but blocks the PQC migration";
             output.WriteLine($"  {SeverityLabel(Severity.Medium)}  {medium.Count,4}   {meaning}");
         }
+        if (undetermined.Count > 0) output.WriteLine($"  {unknownLabel}  {undetermined.Count,4}   not decided by the scanned files; medium for --fail-on");
         output.WriteLine($"  {SeverityLabel(Severity.Info)}  {safe.Count,4}   already quantum-safe or hybrid");
 
         if (result.Findings.Count > 0)

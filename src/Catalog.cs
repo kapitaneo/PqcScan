@@ -526,6 +526,26 @@ public static partial class Catalog
         ["Kestrel", "Endpoints", "*", "Sni", "*", "SslProtocols"],
     ];
 
+    // ---- nginx (PQC030, PQC034, PQC104) ----
+
+    /// <summary>ssl_protocols parameters and the SslProtocols member each one stands for; nginx compares them case-insensitively.</summary>
+    public static readonly IReadOnlyDictionary<string, string> NginxSslProtocols = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SSLv2"] = "Ssl2",
+        ["SSLv3"] = "Ssl3",
+        ["TLSv1"] = "Tls",
+        ["TLSv1.1"] = "Tls11",
+        ["TLSv1.2"] = "Tls12",
+        ["TLSv1.3"] = "Tls13",
+    };
+
+    /// <summary>ssl_conf_command names that set the groups (SSL_CONF_cmd(3): Curves is a synonym for Groups).</summary>
+    public static readonly IReadOnlySet<string> OpenSslGroupCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Groups", "Curves" };
+
+    /// <summary>ssl_conf_command names that limit the TLS versions.</summary>
+    public static readonly IReadOnlySet<string> OpenSslVersionCommands =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Protocol", "MinProtocol", "MaxProtocol" };
+
     // ---- TLS key exchange groups (PQC034, PQC104) ----
 
     /// <summary>

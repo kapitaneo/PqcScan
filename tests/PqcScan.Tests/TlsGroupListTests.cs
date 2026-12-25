@@ -97,6 +97,13 @@ public class TlsGroupListTests
         Assert.Equal(code, group?.Code);
     }
 
+    [Fact]
+    public void Browsers_also_offer_p384() // CAL-02 is unscored; the dataset's P1 offers no P-384, browsers do
+    {
+        var list = TlsGroupList.Parse("secp384r1/MLKEM1024:X25519MLKEM768:X25519:prime256v1");
+        Assert.Equal(24, list.Negotiate(TlsClient.Browser, serverPreference: false).Group?.Code);
+    }
+
     /// <summary>retry_behaviour of the ground truth (profile P3): both groups offered, a key share for X25519 only.</summary>
     [Theory]
     [InlineData("X25519MLKEM768:X25519:prime256v1", 29)]   // KX-02: accepts_classical_share

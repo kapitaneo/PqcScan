@@ -10,8 +10,8 @@ public sealed record TlsGroupEntry(string Name, TlsGroup? Group, bool Optional =
 /// <summary>What a TLS 1.3 client offers: its groups in preference order, and those it sends key shares for.</summary>
 public sealed record TlsClient(IReadOnlyList<int> Groups, IReadOnlyList<int> KeyShares)
 {
-    /// <summary>Browser-like: X25519MLKEM768 and X25519 key shares, P-256 also supported.</summary>
-    public static TlsClient Browser { get; } = new([4588, 29, 23], [4588, 29]);
+    /// <summary>Browser-like: X25519MLKEM768 and X25519 key shares, P-256 and P-384 also supported.</summary>
+    public static TlsClient Browser { get; } = new([4588, 29, 23, 24], [4588, 29]);
 
     /// <summary>Supports X25519MLKEM768 but guesses X25519: gets the hybrid only from a server that asks it to retry.</summary>
     public static TlsClient X25519ShareOnly { get; } = new([4588, 29], [29]);

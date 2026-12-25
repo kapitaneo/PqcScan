@@ -90,6 +90,12 @@ Quantum-vulnerable cryptography
     6:31    CRITICAL  PQC031  ssh-dss (SSH) · sign           "LegacyHostKeyAlgorithm": "ssh-dss"
                       ↳ not CNSA-approved: DSA is in neither CNSA 1.0 nor CNSA 2.0
   nginx/nginx.conf
+    21:9    CRITICAL  PQC034  TLS groups X25519/X25519MLKEM768:prime256v1 · key exchange ssl_ecdh_curve X25519/X25519MLKEM768:prime256v1;
+                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519: harvest-now-decrypt-later applies
+                      ↳ only clients that do not offer X25519 can get X25519MLKEM768
+                      ↳ OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name
+                      ↳ endpoints: api.demo.example:443
+                      ↳ not judged against CNSA 2.0 yet
     28:23   HIGH      PQC030  TLS 1.1 · enabled              ssl_protocols TLSv1.1 TLSv1.2;
                       ↳ deprecated by RFC 8996
                       ↳ endpoints: partners.demo.example:8443
@@ -143,11 +149,6 @@ Not CNSA 2.0 compliant (not quantum-vulnerable)
     24:104  MEDIUM    PQC051  SHA-256 · digest               & signtool sign /f $PfxPath /p "***" /fd sha256 /tr http://timestamp.example.test /td sha256 $Path
                       ↳ CNSA 2.0 requires SHA-384 or SHA-512
   nginx/nginx.conf
-    21:9    MEDIUM    PQC034  TLS groups X25519/X25519MLKEM768:prime256v1 · key exchange ssl_ecdh_curve X25519/X25519MLKEM768:prime256v1;
-                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519
-                      ↳ OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name
-                      ↳ endpoints: api.demo.example:443
-                      ↳ not judged against CNSA 2.0 yet
     28:31   MEDIUM    PQC030  TLS 1.2 · enabled              ssl_protocols TLSv1.1 TLSv1.2;
                       ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
                       ↳ endpoints: partners.demo.example:8443
@@ -167,9 +168,9 @@ Quantum-safe and hybrid (inventory)
                       ↳ not judged against CNSA 2.0 yet
 
 Summary
-  CRITICAL    14   key agreement / encryption: harvest-now-decrypt-later applies today
+  CRITICAL    15   key agreement / encryption: harvest-now-decrypt-later applies today
   HIGH        28   signatures: deprecated after 2030, disallowed after 2035 (NIST IR 8547)
-  MEDIUM      17   not CNSA 2.0 compliant, but not quantum-vulnerable
+  MEDIUM      16   not CNSA 2.0 compliant, but not quantum-vulnerable
   UNKNOWN      1   not decided by the scanned files; medium for --fail-on
   SAFE         1   already quantum-safe or hybrid
   By algorithm: RSA ×5, SHA-256 ×5, TLS 1.2 ×5, Code signing ×4, RSA-2048 ×4, RSA-3072 ×4, TLS 1.1 ×3, CMS signature ×2, DSA-1024 ×2, ECDH P-256 ×2, ECDH P-384 ×2, ECDSA P-384 ×2, ML-DSA-65 ×2, ML-KEM-768 ×2, RS256 (JOSE) ×2, RSA-1024 ×2, AES-128 ×1, ECDSA P-256 ×1, EdDSA ×1, ES256 (JOSE) ×1, ML-DSA ×1, PFX password ×1, ssh-dss (SSH) ×1, ssh-ed25519 (SSH) ×1, ssh-rsa (SSH) ×1, TLS groups prime256v1:secp384r1 ×1, TLS groups set by the OpenSSL build ×1, TLS groups X25519/X25519MLKEM768:prime256v1 ×1, TLS groups X25519MLKEM768/X25519:prime256v1 ×1

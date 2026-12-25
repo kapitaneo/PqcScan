@@ -11,18 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PQC034 and PQC104: TLS key exchange groups in nginx configuration (`ssl_ecdh_curve`, `ssl_conf_command Groups`).
   - Files are recognized by content. Values are inherited from `http`, `include` is followed inside the scanned folder.
-  - Critical for classical key exchange, Medium when a hybrid is on but browser-like clients do not get it, inventory
-    (PQC104) when they do. Decided with the group selection algorithm documented for OpenSSL 3.5.
+  - Critical when browser-like clients get a classical group, also when a hybrid is on, with a note on which clients do get
+    it; inventory (PQC104) when they get the hybrid; Medium when they have no group in common with the server. Decided with
+    the group selection algorithm documented for OpenSSL 3.5.
   - Groups left to the OpenSSL build, or not known, are `UNKNOWN` in a report section of their own; Medium for
     `--fail-on` and SARIF.
   - The `cnsa2` profile does not judge the groups yet and says so.
 - PQC030 also reads `ssl_protocols` in nginx configuration, with the severities used for code.
-- CBOM: a protocol component per nginx TLS endpoint and version, with `pqc:tls:group` properties.
+- CBOM: a protocol component per nginx TLS endpoint and version, with `pqc:tls:group` properties. Versions up to TLS 1.2
+  without a classical group in the list are left out, with a note.
 - `samples/Demo/nginx/nginx.conf`.
 
 ### Changed
 
-- The console header counts nginx config files, when there are any.
+- The console header counts nginx config files, when there are any, and writes "1 C# file", not "1 C# files".
 
 ## [0.4.0] - 2026-12-23
 

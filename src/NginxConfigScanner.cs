@@ -72,8 +72,11 @@ internal static class NginxConfigScanner
             }
             else if (group is not null)
             {
+                severity = Severity.Critical;
                 string preference = server.PrefersServerOrder ? " (with ssl_prefer_server_ciphers on)" : "";
-                notes.Add($"a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical {group.Name}{preference}");
+                notes.Add($"a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical {group.Name}{preference}: " +
+                          "harvest-now-decrypt-later applies");
+                notes.Add(WhoGetsQuantumSafe(list, server.PrefersServerOrder));
             }
             else
             {
@@ -114,6 +117,29 @@ internal static class NginxConfigScanner
             Notes = notes,
             Endpoints = server.Endpoints,
         }, directive.Last);
+    }
+
+    /// <summary>
+    /// Which clients get the first hybrid or ML-KEM group of a list that gives browser-like clients a classical one. A tuple
+    /// is used up before the next is looked at, so a classical group in an earlier one wins whatever the client prefers.
+    /// </summary>
+    private static string WhoGetsQuantumSafe(TlsGroupList list, bool serverPreference)
+    {
+        static bool IsQuantumSafe(TlsGroupEntry e) => e.Group is { Status: not QuantumStatus.Vulnerable };
+        static string Or(IEnumerable<TlsGroupEntry> entries)
+        {
+            var names = entries.Select(e => e.Group?.Name ?? e.Name).ToList();
+            return names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} or {names[^1]}";
+        }
+
+        var earlier = list.Tuples.TakeWhile(t => !t.Any(IsQuantumSafe)).SelectMany(t => t).ToList();
+        var tuple = list.Tuples.First(t => t.Any(IsQuantumSafe));
+        string groups = Or(tuple.Where(IsQuantumSafe));
+        if (earlier.Count > 0) return $"only clients that do not offer {Or(earlier)} can get {groups}";
+        if (tuple.All(IsQuantumSafe)) return $"clients that offer {groups} do get it";
+        if (!serverPreference) return $"clients that prefer {groups} and send a key share for it do get it";
+        var ahead = tuple.TakeWhile(e => !IsQuantumSafe(e)).ToList();
+        return $"clients that send a key share for {groups}{(ahead.Count > 0 ? $" and none for {Or(ahead)}" : "")} do get it";
     }
 
     private static string Description(NginxServer server) => server.Groups.Source switch

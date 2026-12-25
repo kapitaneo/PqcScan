@@ -1361,7 +1361,7 @@
             "line": 21,
             "offset": 9,
             "symbol": "ssl_ecdh_curve",
-            "additionalContext": "PQC034 medium key exchange; a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519; OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name; endpoints: api.demo.example:443; not judged against CNSA 2.0 yet"
+            "additionalContext": "PQC034 critical key exchange; a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519: harvest-now-decrypt-later applies; only clients that do not offer X25519 can get X25519MLKEM768; OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name; endpoints: api.demo.example:443; not judged against CNSA 2.0 yet"
           }
         ]
       },

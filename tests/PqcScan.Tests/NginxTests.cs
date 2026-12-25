@@ -67,16 +67,44 @@ public class NginxTests
     }
 
     [Theory]
-    [InlineData("X25519/X25519MLKEM768:prime256v1", BothVersions, "still gets the classical X25519")]       // KX-03
-    [InlineData("prime256v1/X25519MLKEM768:X25519", "TLSv1.3", "still gets the classical secp256r1")]       // RT-02
-    [InlineData("SecP384r1MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical X25519")]   // KX-14
-    [InlineData("MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical X25519")]            // KX-15
-    [InlineData("MLKEM1024", "TLSv1.3", "has no group in common")]                                          // KX-17
-    public void Hybrid_or_mlkem_that_browser_like_clients_miss_is_medium(string groups, string protocols, string note)
+    // An earlier tuple decides before the hybrid is looked at, whatever the client prefers.
+    [InlineData("X25519/X25519MLKEM768:prime256v1", "X25519", "only clients that do not offer X25519 can get X25519MLKEM768")]              // KX-03
+    [InlineData("prime256v1/X25519MLKEM768:X25519", "secp256r1", "only clients that do not offer secp256r1 can get X25519MLKEM768")]        // RT-02
+    [InlineData("X25519:P-256/P-384/MLKEM768", "X25519", "only clients that do not offer X25519, secp256r1 or secp384r1 can get MLKEM768")]
+    // In the same tuple the client's preference and key shares decide.
+    [InlineData("MLKEM768:X25519:prime256v1", "X25519", "clients that prefer MLKEM768 and send a key share for it do get it")]              // KX-05
+    [InlineData("SecP256r1MLKEM768:X25519:prime256v1", "X25519", "clients that prefer SecP256r1MLKEM768 and send a key share for it do get it")] // KX-13
+    [InlineData("SecP384r1MLKEM1024:X25519:prime256v1", "X25519", "clients that prefer SecP384r1MLKEM1024 and send a key share for it do get it")] // KX-14
+    [InlineData("MLKEM1024:X25519:prime256v1", "X25519", "clients that prefer MLKEM1024 and send a key share for it do get it")]            // KX-15
+    [InlineData("MLKEM1024:MLKEM768:X25519", "X25519", "clients that prefer MLKEM1024 or MLKEM768 and send a key share for it do get it")]
+    // In a tuple of its own the server asks for it.
+    [InlineData("MLKEM1024/X25519", "X25519", "clients that offer MLKEM1024 do get it")]
+    public void Classical_for_browser_like_clients_is_critical(string groups, string classical, string whoGetsIt)
+    {
+        var f = KeyExchange(groups, "TLSv1.3");
+        Assert.Equal(("PQC034", Severity.Critical, false), (f.RuleId, f.Severity, f.Undetermined));
+        Assert.Contains($"still gets the classical {classical}", Notes(f));
+        Assert.Contains(whoGetsIt, f.Notes);
+        Assert.Contains("harvest-now-decrypt-later applies", Notes(f));
+    }
+
+    [Theory]
+    [InlineData("MLKEM1024", "TLSv1.3")]             // KX-17
+    [InlineData("SecP384r1MLKEM1024", BothVersions)] // KX-16
+    public void No_group_in_common_with_browser_like_clients_is_medium(string groups, string protocols)
     {
         var f = KeyExchange(groups, protocols);
         Assert.Equal(("PQC034", Severity.Medium, false), (f.RuleId, f.Severity, f.Undetermined));
-        Assert.Contains(note, Notes(f));
+        Assert.Contains("has no group in common", Notes(f));
+        Assert.DoesNotContain("harvest", Notes(f));
+    }
+
+    [Fact]
+    public void Classical_outcome_is_listed_as_quantum_vulnerable()
+    {
+        string report = ConsoleText(ScanConfig(Config("X25519/X25519MLKEM768"))).ReplaceLineEndings("\n");
+        Assert.Contains("Quantum-vulnerable cryptography\n  nginx.conf", report);
+        Assert.DoesNotContain("Blocks the PQC migration", report);
     }
 
     [Fact]
@@ -92,9 +120,26 @@ public class NginxTests
     {
         // KX-03a: the classical group comes first in the tuple.
         var f = KeyExchange("X25519:X25519MLKEM768:prime256v1", extra: "ssl_prefer_server_ciphers on;");
-        Assert.Equal(("PQC034", Severity.Medium), (f.RuleId, f.Severity));
+        Assert.Equal(("PQC034", Severity.Critical), (f.RuleId, f.Severity));
         Assert.Contains("ssl_prefer_server_ciphers", Notes(f));
+        Assert.Contains("clients that send a key share for X25519MLKEM768 and none for X25519 do get it", f.Notes);
+        // KX-05: the server's own order already prefers ML-KEM.
+        f = KeyExchange("MLKEM768:X25519:prime256v1", extra: "ssl_prefer_server_ciphers on;");
+        Assert.Contains("clients that send a key share for MLKEM768 do get it", f.Notes);
     }
+
+    /// <summary>The notes on who gets the hybrid, checked with the selection algorithm.</summary>
+    [Theory]
+    [InlineData("X25519/X25519MLKEM768:prime256v1", new[] { 4588, 29 }, new[] { 4588 }, false, 29)] // prefers the hybrid, still classical
+    [InlineData("X25519/X25519MLKEM768:prime256v1", new[] { 4588, 23 }, new[] { 4588 }, false, 4588)]
+    [InlineData("MLKEM768:X25519:prime256v1", new[] { 513, 29 }, new[] { 513, 29 }, false, 513)]
+    [InlineData("MLKEM768:X25519:prime256v1", new[] { 513, 29 }, new[] { 29 }, false, 29)]
+    [InlineData("MLKEM1024/X25519", new[] { 29, 514 }, new[] { 29 }, false, 514)]
+    [InlineData("X25519:X25519MLKEM768", new[] { 4588, 29 }, new[] { 4588, 29 }, true, 29)]
+    [InlineData("X25519:X25519MLKEM768", new[] { 4588, 29 }, new[] { 4588 }, true, 4588)]
+    [InlineData("MLKEM768:X25519", new[] { 29, 513 }, new[] { 29, 513 }, true, 513)]
+    public void Notes_on_who_gets_the_hybrid_hold(string groups, int[] offered, int[] shares, bool serverPreference, int code) =>
+        Assert.Equal(code, TlsGroupList.Parse(groups).Negotiate(new TlsClient(offered, shares), serverPreference).Group?.Code);
 
     [Theory]
     [InlineData("DEFAULT")]

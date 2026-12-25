@@ -1,5 +1,5 @@
 PqcScan 0.4.0
-Scanned <root> (11 C# files, 2 JSON files, 2 script files, 2 certificate/key files, 1 nginx config files) · profile cnsa2 (CNSA 2.0)
+Scanned <root> (11 C# files, 2 JSON files, 2 script files, 2 certificate/key files, 1 nginx config file) · profile cnsa2 (CNSA 2.0)
 
 Quantum-vulnerable cryptography
   Curves.cs
@@ -144,7 +144,7 @@ Not CNSA 2.0 compliant (not quantum-vulnerable)
                       ↳ CNSA 2.0 requires SHA-384 or SHA-512
   nginx/nginx.conf
     21:9    MEDIUM    PQC034  TLS groups X25519/X25519MLKEM768:prime256v1 · key exchange ssl_ecdh_curve X25519/X25519MLKEM768:prime256v1;
-                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical x25519
+                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519
                       ↳ OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name
                       ↳ endpoints: api.demo.example:443
                       ↳ not judged against CNSA 2.0 yet

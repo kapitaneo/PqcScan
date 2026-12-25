@@ -67,10 +67,10 @@ public class NginxTests
     }
 
     [Theory]
-    [InlineData("X25519/X25519MLKEM768:prime256v1", BothVersions, "still gets the classical x25519")]       // KX-03
+    [InlineData("X25519/X25519MLKEM768:prime256v1", BothVersions, "still gets the classical X25519")]       // KX-03
     [InlineData("prime256v1/X25519MLKEM768:X25519", "TLSv1.3", "still gets the classical secp256r1")]       // RT-02
-    [InlineData("SecP384r1MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical x25519")]   // KX-14
-    [InlineData("MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical x25519")]            // KX-15
+    [InlineData("SecP384r1MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical X25519")]   // KX-14
+    [InlineData("MLKEM1024:X25519:prime256v1", BothVersions, "still gets the classical X25519")]            // KX-15
     [InlineData("MLKEM1024", "TLSv1.3", "has no group in common")]                                          // KX-17
     public void Hybrid_or_mlkem_that_browser_like_clients_miss_is_medium(string groups, string protocols, string note)
     {
@@ -82,7 +82,7 @@ public class NginxTests
     [Fact]
     public void Tuples_decide_whether_a_classical_key_share_is_accepted()
     {
-        const string note = "a client that sends only an X25519 key share gets classical x25519";
+        const string note = "a client that sends only an X25519 key share gets classical X25519";
         Assert.Contains(note, Notes(KeyExchange("X25519MLKEM768:X25519:prime256v1")));       // KX-02
         Assert.DoesNotContain(note, Notes(KeyExchange("X25519MLKEM768/X25519:prime256v1"))); // RT-01
     }
@@ -200,7 +200,7 @@ public class NginxTests
         Assert.Equal(0, result.NginxFiles);
         Assert.DoesNotContain("nginx", ConsoleText(result));
         Assert.Equal(1, ScanConfig(Config("X25519")).NginxFiles);
-        Assert.Contains("1 nginx config files", ConsoleText(ScanConfig(Config("X25519"))));
+        Assert.Contains("(0 C# files, 0 JSON files, 1 nginx config file)", ConsoleText(ScanConfig(Config("X25519"))));
     }
 
     [Fact]

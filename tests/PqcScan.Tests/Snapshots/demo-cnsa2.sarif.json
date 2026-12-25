@@ -1663,7 +1663,7 @@
           "ruleIndex": 11,
           "level": "note",
           "message": {
-            "text": "TLS groups X25519/X25519MLKEM768:prime256v1 (ssl_ecdh_curve): a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical x25519; OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name; endpoints: api.demo.example:443; not judged against CNSA 2.0 yet"
+            "text": "TLS groups X25519/X25519MLKEM768:prime256v1 (ssl_ecdh_curve): a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519; OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name; endpoints: api.demo.example:443; not judged against CNSA 2.0 yet"
           },
           "locations": [
             {

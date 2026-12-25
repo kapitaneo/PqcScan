@@ -22,10 +22,11 @@ public static class ConsoleReport
 
         output.WriteLine(Bold($"PqcScan {Cli.Version}"));
         string profile = cnsa2 ? " · profile cnsa2 (CNSA 2.0)" : "";
-        string scripts = result.ScriptFiles > 0 ? $", {result.ScriptFiles} script files" : "";
-        string certificates = result.CertificateFiles > 0 ? $", {result.CertificateFiles} certificate/key files" : "";
-        string nginx = result.NginxFiles > 0 ? $", {result.NginxFiles} nginx config files" : "";
-        output.WriteLine(Dim($"Scanned {result.Root} ({result.CSharpFiles} C# files, {result.JsonFiles} JSON files{scripts}{certificates}{nginx}){profile}"));
+        static string Files(int count, string kind) => $"{count} {kind} file{(count == 1 ? "" : "s")}";
+        string scripts = result.ScriptFiles > 0 ? $", {Files(result.ScriptFiles, "script")}" : "";
+        string certificates = result.CertificateFiles > 0 ? $", {Files(result.CertificateFiles, "certificate/key")}" : "";
+        string nginx = result.NginxFiles > 0 ? $", {Files(result.NginxFiles, "nginx config")}" : "";
+        output.WriteLine(Dim($"Scanned {result.Root} ({Files(result.CSharpFiles, "C#")}, {Files(result.JsonFiles, "JSON")}{scripts}{certificates}{nginx}){profile}"));
         output.WriteLine();
 
         // Critical/High are quantum-vulnerable, Info is the quantum-safe inventory; Medium sits in between.

@@ -1,5 +1,5 @@
 PqcScan 0.4.0
-Scanned <root> (11 C# files, 2 JSON files, 2 script files, 2 certificate/key files, 1 nginx config files)
+Scanned <root> (11 C# files, 2 JSON files, 2 script files, 2 certificate/key files, 1 nginx config file)
 
 Quantum-vulnerable cryptography
   Curves.cs
@@ -97,7 +97,7 @@ Blocks the PQC migration (not quantum-vulnerable)
                       ↳ TLS 1.2 cannot negotiate hybrid ML-KEM key exchange (X25519MLKEM768)
   nginx/nginx.conf
     21:9    MEDIUM    PQC034  TLS groups X25519/X25519MLKEM768:prime256v1 · key exchange ssl_ecdh_curve X25519/X25519MLKEM768:prime256v1;
-                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical x25519
+                      ↳ a hybrid or ML-KEM group is on, but a browser-like client that offers X25519MLKEM768 and X25519 still gets the classical X25519
                       ↳ OpenSSL may use the group list of the default server (app.demo.example: X25519MLKEM768/X25519:prime256v1) for this name
                       ↳ endpoints: api.demo.example:443
     28:31   MEDIUM    PQC030  TLS 1.2 · enabled              ssl_protocols TLSv1.1 TLSv1.2;

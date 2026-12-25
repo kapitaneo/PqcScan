@@ -526,6 +526,42 @@ public static partial class Catalog
         ["Kestrel", "Endpoints", "*", "Sni", "*", "SslProtocols"],
     ];
 
+    // ---- TLS key exchange groups (PQC034, PQC104) ----
+
+    /// <summary>
+    /// Group names as OpenSSL accepts them (case-insensitively since 3.5), with their IANA codes. Checked against
+    /// registry/groups.json of the PQC TLS Key-Exchange Regression Dataset v2.0.0 (https://zenodo.org/records/24992265);
+    /// ffdhe and brainpool, which it does not list, against include/internal/tlsgroups.h of OpenSSL 3.5.7.
+    /// Hybrid and pure ML-KEM groups exist only in TLS 1.3.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, TlsGroup> TlsGroupNames = new (TlsGroup Group, string[] Aliases)[]
+    {
+        (new("secp256r1", 23, QuantumStatus.Vulnerable), ["prime256v1", "P-256"]),
+        (new("secp384r1", 24, QuantumStatus.Vulnerable), ["P-384"]),
+        (new("secp521r1", 25, QuantumStatus.Vulnerable), ["P-521"]),
+        (new("x25519", 29, QuantumStatus.Vulnerable), []),
+        (new("x448", 30, QuantumStatus.Vulnerable), []),
+        (new("brainpoolP256r1", 26, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP384r1", 27, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP512r1", 28, QuantumStatus.Vulnerable, Tls13: false), []),
+        (new("brainpoolP256r1tls13", 31, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("brainpoolP384r1tls13", 32, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("brainpoolP512r1tls13", 33, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe2048", 256, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe3072", 257, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe4096", 258, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe6144", 259, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("ffdhe8192", 260, QuantumStatus.Vulnerable, Tls12: false), []),
+        (new("MLKEM512", 512, QuantumStatus.Safe, Tls12: false), []),
+        (new("MLKEM768", 513, QuantumStatus.Safe, Tls12: false), []),
+        (new("MLKEM1024", 514, QuantumStatus.Safe, Tls12: false), []),
+        (new("SecP256r1MLKEM768", 4587, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("X25519MLKEM768", 4588, QuantumStatus.Hybrid, Tls12: false), []),
+        (new("SecP384r1MLKEM1024", 4589, QuantumStatus.Hybrid, Tls12: false), []),
+    }
+    .SelectMany(g => g.Aliases.Prepend(g.Group.Name).Select(name => (Name: name, g.Group)))
+    .ToDictionary(g => g.Name, g => g.Group, StringComparer.OrdinalIgnoreCase);
+
     // ---- SSH key types (PQC031): string literals and JSON values equal to the type, or a public key line ----
 
     /// <summary>SSH public key and signature algorithm names, with the algorithm behind them.</summary>

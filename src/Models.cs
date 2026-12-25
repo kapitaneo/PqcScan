@@ -64,6 +64,12 @@ public enum AssetKind
 /// </summary>
 public sealed record TlsVersion(string Name, string ProtocolType, string Version, Severity Severity, string? Note = null);
 
+/// <summary>
+/// A TLS key exchange group: its name in the IANA registry, its code there, and the TLS versions it can be used in
+/// (OpenSSL 3.5 providers/common/capabilities.c): only 1.3, only up to 1.2, or both.
+/// </summary>
+public sealed record TlsGroup(string Name, int Code, QuantumStatus Status, bool Tls12 = true, bool Tls13 = true);
+
 /// <summary>What PqcScan reads from an X.509 certificate. Times are UTC.</summary>
 public sealed record CertificateInfo(
     string Subject,
